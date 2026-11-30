@@ -1302,6 +1302,7 @@ class OrganizationServiceSerializer(ServiceSerializer):
         ]
         read_only_fields = fields
 
+    @extend_schema_field(serializers.BooleanField())
     def get_subscription_transfer_allowed(self, obj):
         """Whether the operator holding the subscription of another operator allows
         all transfers of this service."""
