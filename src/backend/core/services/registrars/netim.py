@@ -112,17 +112,29 @@ class NetimClient(RegistrarClient):
         super().__init__(config)
         self.base = BASE_URLS[config.environment]
         self.token = None
+        self._login_refusal = None
 
     def _open_session(self):
-        """Log in, and make the session asynchronous."""
+        """Log in, and make the session asynchronous.
+
+        A refused login is remembered: Netim locks the account after a few failed
+        logins, so the client never tries again.
+        """
+        if self._login_refusal:
+            raise self._login_refusal
         response = self._send(
             "POST",
             "/session/",
             auth=(self.config.account_id, self.config.secret),
             headers={"Accept-Language": "FR"},
         )
-        if response.status_code in (401, 403):
-            raise RegistrarConfigError("Netim refused the account credentials")
+        # Netim answers a wrong login or password with a 4xx that is not always a
+        # 401, and this request carries nothing but the credentials.
+        if 400 <= response.status_code < 500 and response.status_code != 429:
+            self._login_refusal = RegistrarConfigError(
+                f"Netim refused the account credentials: {error_message(response)}"
+            )
+            raise self._login_refusal
         self._check(response)
         token = response.json().get("access_token")
         if not token:

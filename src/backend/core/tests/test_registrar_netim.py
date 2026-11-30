@@ -106,12 +106,45 @@ def test_client_without_calls_opens_no_session():
     assert len(responses.calls) == 0
 
 
+@pytest.mark.parametrize("status", [400, 401, 403, 423])
 @responses.activate
-def test_refused_credentials_are_a_configuration_error():
-    """A login Netim refuses is not retried: the account has to be fixed."""
-    responses.add(responses.POST, f"{BASE}/session/", status=401, json={})
-    with pytest.raises(RegistrarConfigError):
+def test_refused_credentials_are_a_configuration_error(status):
+    """Any 4xx on the login is the account to fix, with what Netim said."""
+    responses.add(
+        responses.POST,
+        f"{BASE}/session/",
+        status=status,
+        json={"message": "Mauvaise combinaison login/mot de passe"},
+    )
+    with pytest.raises(RegistrarConfigError, match="Mauvaise combinaison"):
         make_client().get_domain("exemple.fr")
+
+
+@responses.activate
+def test_refused_login_is_never_repeated():
+    """Netim locks the account after a few failed logins: one attempt per client."""
+    responses.add(responses.POST, f"{BASE}/session/", status=400, json={})
+    client = make_client()
+    for call in (
+        lambda: client.check("exemple.fr"),
+        lambda: client.get_domain("exemple.fr"),
+        lambda: client.get_operation("12"),
+    ):
+        with pytest.raises(RegistrarConfigError):
+            call()
+    assert len(responses.calls) == 1
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+@responses.activate
+def test_login_failing_on_netim_side_is_unavailable_and_retried(status):
+    """A busy or failing Netim is not a verdict on the credentials."""
+    responses.add(responses.POST, f"{BASE}/session/", status=status, json={})
+    client = make_client()
+    for _ in range(2):
+        with pytest.raises(RegistrarUnavailable):
+            client.get_domain("exemple.fr")
+    assert len(responses.calls) == 2
 
 
 @responses.activate
