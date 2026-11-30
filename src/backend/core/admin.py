@@ -1517,6 +1517,7 @@ class OperatorServiceConfigAdmin(admin.ModelAdmin):
         "service",
         "display_priority",
         "externally_managed",
+        "allow_all_transfers",
         "created_at",
     )
     list_filter = (
@@ -1524,6 +1525,7 @@ class OperatorServiceConfigAdmin(admin.ModelAdmin):
         "service",
         "service__is_active",
         "externally_managed",
+        "allow_all_transfers",
         "created_at",
     )
     search_fields = ("operator__name", "service__name", "service__type")
@@ -1541,6 +1543,7 @@ class OperatorServiceConfigAdmin(admin.ModelAdmin):
                     "service",
                     "display_priority",
                     "externally_managed",
+                    "allow_all_transfers",
                     "config_override",
                 )
             },

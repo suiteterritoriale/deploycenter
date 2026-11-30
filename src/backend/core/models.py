@@ -776,6 +776,14 @@ class OperatorServiceConfig(BaseModel):
             "Whether the subscriptions to this service are managed in the operator's own system"
         ),
     )
+    allow_all_transfers = models.BooleanField(
+        _("allow all transfers"),
+        default=False,
+        help_text=_(
+            "Whether an admin of any other operator that has this service and the "
+            "organization in its scope can take over this operator's subscriptions"
+        ),
+    )
     config_override = models.JSONField(
         _("configuration override"),
         default=dict,

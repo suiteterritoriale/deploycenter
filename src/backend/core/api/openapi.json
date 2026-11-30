@@ -2427,6 +2427,10 @@
                     "operator_config": {
                         "type": "string",
                         "readOnly": true
+                    },
+                    "subscription_transfer_allowed": {
+                        "type": "string",
+                        "readOnly": true
                     }
                 },
                 "required": [
@@ -2444,6 +2448,7 @@
                     "name",
                     "operator_config",
                     "subscription",
+                    "subscription_transfer_allowed",
                     "type",
                     "url"
                 ]

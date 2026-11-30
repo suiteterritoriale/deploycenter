@@ -167,9 +167,11 @@ export const ServiceBlock = (props: ServiceBlockProps) => {
   const modals = useModals();
   const { user } = useAuth();
   const { operatorId, operator } = useOperatorContext();
-  // The button is shown to superusers only. The API requires an admin role on both
-  // operators.
+  // The button is shown to superusers, and to admins of this operator when the
+  // holder of the subscription allows all transfers. Admins of both operators may
+  // also transfer through the API, but the holder's role is not known here.
   const isSuperUser = user?.is_superuser ?? false;
+  const isAdminOfOperator = operator?.user_role === "admin";
   const changeOperator =
     useMutationChangeOrganizationServiceSubscriptionOperator();
   // A change of the subscription is in flight (see the switch below).
@@ -189,7 +191,9 @@ export const ServiceBlock = (props: ServiceBlockProps) => {
   // The API refuses a transfer to an operator that does not have the service, that
   // manages it externally, or that may not activate it for this organization.
   const canTransfer =
-    isSuperUser &&
+    (isSuperUser ||
+      (isAdminOfOperator &&
+        props.service.subscription_transfer_allowed === true)) &&
     props.isManagedByOtherOperator &&
     !!props.service.subscription &&
     !!props.service.operator_config &&
