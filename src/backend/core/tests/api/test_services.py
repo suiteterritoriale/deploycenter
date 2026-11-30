@@ -1312,6 +1312,72 @@ def test_api_organization_service_subscription_no_longer_configured():
     assert subscription.is_active is False
 
 
+@pytest.mark.parametrize("allow_all_transfers", [False, True])
+def test_api_organizations_services_list_subscription_transfer_allowed(
+    allow_all_transfers,
+):
+    """The list tells whether the holder of another operator's subscription allows
+    all transfers of the service."""
+    user = factories.UserFactory()
+    client = APIClient()
+    client.force_login(user)
+    operator = factories.OperatorFactory()
+    holder = factories.OperatorFactory()
+    factories.UserOperatorRoleFactory(user=user, operator=operator)
+    organization = factories.OrganizationFactory()
+    for op in (operator, holder):
+        factories.OperatorOrganizationRoleFactory(
+            operator=op, organization=organization
+        )
+    service = factories.ServiceFactory()
+    factories.OperatorServiceConfigFactory(operator=operator, service=service)
+    factories.OperatorServiceConfigFactory(
+        operator=holder, service=service, allow_all_transfers=allow_all_transfers
+    )
+    with suppress_proconnect_sync():
+        factories.ServiceSubscriptionFactory(
+            organization=organization, service=service, operator=holder
+        )
+
+    response = client.get(
+        f"/api/v1.0/operators/{operator.id}/organizations/{organization.id}/services/"
+    )
+
+    assert response.status_code == 200
+    (result,) = response.json()["results"]
+    assert result["subscription"]["operator_id"] == str(holder.id)
+    assert result["subscription_transfer_allowed"] is allow_all_transfers
+
+
+def test_api_organizations_services_list_subscription_transfer_allowed_own_subscription():
+    """It is false when the subscription is the operator's own, whatever its flag."""
+    user = factories.UserFactory()
+    client = APIClient()
+    client.force_login(user)
+    operator = factories.OperatorFactory()
+    factories.UserOperatorRoleFactory(user=user, operator=operator)
+    organization = factories.OrganizationFactory()
+    factories.OperatorOrganizationRoleFactory(
+        operator=operator, organization=organization
+    )
+    service = factories.ServiceFactory()
+    factories.OperatorServiceConfigFactory(
+        operator=operator, service=service, allow_all_transfers=True
+    )
+    with suppress_proconnect_sync():
+        factories.ServiceSubscriptionFactory(
+            organization=organization, service=service, operator=operator
+        )
+
+    response = client.get(
+        f"/api/v1.0/operators/{operator.id}/organizations/{organization.id}/services/"
+    )
+
+    assert response.status_code == 200
+    (result,) = response.json()["results"]
+    assert result["subscription_transfer_allowed"] is False
+
+
 def _change_operator_setup(
     is_superuser,
     admin_of_new=True,
@@ -1393,6 +1459,127 @@ def test_api_organization_service_subscription_change_operator_not_admin_of_prev
     """An admin of the new operator only cannot take a subscription from another."""
     client, _operator1, subscription, url = _change_operator_setup(
         is_superuser=False, admin_of_previous=False
+    )
+    previous_operator = subscription.operator
+
+    response = client.post(url)
+
+    assert response.status_code == 403
+    subscription.refresh_from_db()
+    assert subscription.operator == previous_operator
+
+
+def test_api_organization_service_subscription_change_operator_holder_allows_all_transfers():
+    """An admin of the new operator only can take a subscription from a holder that
+    allows all transfers of the service."""
+    client, operator1, subscription, url = _change_operator_setup(
+        is_superuser=False,
+        admin_of_previous=False,
+        config2_kwargs={"allow_all_transfers": True},
+    )
+
+    response = client.post(url)
+
+    assert response.status_code == 200
+    subscription.refresh_from_db()
+    assert subscription.operator == operator1
+
+
+def test_api_organization_service_subscription_change_operator_holder_allows_but_not_admin_of_new():
+    """The holder's flag does not replace the admin role on the new operator."""
+    client, _operator1, subscription, url = _change_operator_setup(
+        is_superuser=False,
+        admin_of_new=False,
+        admin_of_previous=True,
+        config2_kwargs={"allow_all_transfers": True},
+    )
+    previous_operator = subscription.operator
+
+    response = client.post(url)
+
+    assert response.status_code == 403
+    subscription.refresh_from_db()
+    assert subscription.operator == previous_operator
+
+
+def test_api_organization_service_subscription_change_operator_holder_allows_but_out_of_scope():
+    """The organization must be in the scope of the new operator, flag or not."""
+    client, operator1, subscription, url = _change_operator_setup(
+        is_superuser=False,
+        admin_of_previous=False,
+        config2_kwargs={"allow_all_transfers": True},
+    )
+    previous_operator = subscription.operator
+    models.OperatorOrganizationRole.objects.filter(
+        operator=operator1, organization=subscription.organization
+    ).delete()
+
+    response = client.post(url)
+
+    assert response.status_code == 403
+    subscription.refresh_from_db()
+    assert subscription.operator == previous_operator
+
+
+def test_api_organization_service_subscription_change_operator_holder_allows_other_service():
+    """The holder's flag is per service."""
+    client, _operator1, subscription, url = _change_operator_setup(
+        is_superuser=False, admin_of_previous=False
+    )
+    previous_operator = subscription.operator
+    factories.OperatorServiceConfigFactory(
+        operator=previous_operator,
+        service=factories.ServiceFactory(),
+        allow_all_transfers=True,
+    )
+
+    response = client.post(url)
+
+    assert response.status_code == 403
+    subscription.refresh_from_db()
+    assert subscription.operator == previous_operator
+
+
+def test_api_organization_service_subscription_change_operator_new_operator_allows_transfers():
+    """The flag of the new operator does not let it take a subscription."""
+    client, _operator1, subscription, url = _change_operator_setup(
+        is_superuser=False,
+        admin_of_previous=False,
+        config1_kwargs={"allow_all_transfers": True},
+    )
+    previous_operator = subscription.operator
+
+    response = client.post(url)
+
+    assert response.status_code == 403
+    subscription.refresh_from_db()
+    assert subscription.operator == previous_operator
+
+
+def test_api_organization_service_subscription_change_operator_holder_allows_unconfigured_service():
+    """The service must still be available for the new operator."""
+    client, _operator1, subscription, url = _change_operator_setup(
+        is_superuser=False,
+        admin_of_previous=False,
+        configured=False,
+        config2_kwargs={"allow_all_transfers": True},
+    )
+    previous_operator = subscription.operator
+
+    response = client.post(url)
+
+    assert response.status_code == 403
+    subscription.refresh_from_db()
+    assert subscription.operator == previous_operator
+
+
+def test_api_organization_service_subscription_change_operator_holder_allows_externally_managed():
+    """The service must still not be externally managed for the new operator."""
+    client, _operator1, subscription, url = _change_operator_setup(
+        is_superuser=False,
+        admin_of_previous=False,
+        config1_kwargs={"externally_managed": True},
+        config2_kwargs={"allow_all_transfers": True},
     )
     previous_operator = subscription.operator
 

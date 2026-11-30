@@ -7,7 +7,7 @@ import logging
 
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.http import HttpResponse
 
 from django_filters.rest_framework import DjangoFilterBackend
@@ -117,7 +117,16 @@ class OrganizationServiceViewSet(viewsets.ReadOnlyModelViewSet):
                         organization_id=organization_id,
                     )
                     .exclude(operator_id=operator_id)
-                    .select_related("operator"),
+                    .select_related("operator")
+                    .annotate(
+                        holder_allows_transfers=Exists(
+                            models.OperatorServiceConfig.objects.filter(
+                                operator=OuterRef("operator"),
+                                service=OuterRef("service"),
+                                allow_all_transfers=True,
+                            )
+                        )
+                    ),
                     to_attr="other_operator_subscription_prefetched",
                 ),
             )
@@ -308,7 +317,10 @@ class OrganizationServiceSubscriptionViewSet(viewsets.ModelViewSet):
 
         Only a superuser, or a user who is an admin of both operators (the one in the
         URL and the current holder), may do it: operators never act on a subscription
-        they do not own, and API keys cannot do it. The state, metadata and entitlements are left as they are, but the
+        they do not own, and API keys cannot do it. When the holder's config for the
+        service has ``allow_all_transfers``, an admin of the operator in the URL is
+        enough. Either way the organization must be in the scope of the operator in
+        the URL (checked by the viewset's permission). The state, metadata and entitlements are left as they are, but the
         subscription is saved (and validated) as one of the new operator: an active
         one that operator may not activate (population limit) is refused with a 400,
         and the new operator's webhooks and service config now apply to it. The
@@ -340,17 +352,28 @@ class OrganizationServiceSubscriptionViewSet(viewsets.ModelViewSet):
         previous_operator = subscription.operator
 
         if not request.user.is_superuser:
+            # The holder may let any operator take its subscriptions, in which case
+            # only the admin role on the new operator is needed.
+            holder_allows_transfers = models.OperatorServiceConfig.objects.filter(
+                operator=previous_operator,
+                service=subscription.service,
+                allow_all_transfers=True,
+            ).exists()
+            required_operators = (
+                [operator] if holder_allows_transfers else [operator, previous_operator]
+            )
             admin_operator_ids = set(
                 models.UserOperatorRole.objects.filter(
                     user=request.user,
                     role="admin",
-                    operator__in=[operator, previous_operator],
+                    operator__in=required_operators,
                 ).values_list("operator_id", flat=True)
             )
-            if {operator.pk, previous_operator.pk} - admin_operator_ids:
+            if {op.pk for op in required_operators} - admin_operator_ids:
                 raise PermissionDenied(
                     "You must be an admin of both operators to change the operator "
-                    "of a subscription."
+                    "of a subscription, unless the current operator allows all "
+                    "transfers of this service."
                 )
 
         if previous_operator.pk == operator.pk:

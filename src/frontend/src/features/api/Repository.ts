@@ -19,6 +19,7 @@ export type Operator = {
   url: string;
   scope: string;
   is_active: boolean;
+  user_role?: string | null;
   config: {
     idps: OperatorIdp[];
   };
@@ -205,6 +206,8 @@ export type Service = {
     display_priority?: number;
     externally_managed?: boolean;
   } | null;
+  // The subscription belongs to another operator that allows all transfers.
+  subscription_transfer_allowed?: boolean;
   can_activate: boolean;
   activation_blocked_reason?: string;
   config?: {
@@ -350,7 +353,8 @@ export const updateOrganizationServiceSubscription = async (
   return subscription;
 };
 
-// Superusers only: moves another operator's subscription to `operatorId`.
+// Superusers, or admins of both operators, or admins of `operatorId` when the
+// holder allows all transfers: moves another operator's subscription to `operatorId`.
 export const changeOrganizationServiceSubscriptionOperator = async (
   operatorId: string,
   organizationId: string,

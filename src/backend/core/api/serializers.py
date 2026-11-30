@@ -1291,14 +1291,25 @@ class OrganizationServiceSerializer(ServiceSerializer):
 
     subscription = serializers.SerializerMethodField(read_only=True)
     operator_config = serializers.SerializerMethodField(read_only=True)
+    subscription_transfer_allowed = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = models.Service
         fields = ServiceSerializer.Meta.fields + [
             "subscription",
             "operator_config",
+            "subscription_transfer_allowed",
         ]
         read_only_fields = fields
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_subscription_transfer_allowed(self, obj):
+        """Whether the operator holding the subscription of another operator allows
+        all transfers of this service."""
+        if obj.subscriptions.first():
+            return False
+        other_subs = getattr(obj, "other_operator_subscription_prefetched", None)
+        return bool(other_subs and other_subs[0].holder_allows_transfers)
 
     def get_subscription(self, obj):
         """
