@@ -182,7 +182,9 @@ def scrape_all_organization_usage_metrics():
 def _check_metric_values(items: List[Dict[str, Any]]) -> None:
     """Raise ValueError unless every metric value can be stored in `Metric.value`."""
     for item in items:
-        metrics = item.get("metrics") if isinstance(item, dict) else None
+        if not isinstance(item, dict):
+            raise ValueError(f"Unexpected metrics item of type {type(item).__name__}")
+        metrics = item.get("metrics")
         if metrics is None:
             continue
         if not isinstance(metrics, dict):
