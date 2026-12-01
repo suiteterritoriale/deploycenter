@@ -15,13 +15,23 @@ from .datagouv import (
 )
 from .dpnt import import_dpnt_dataset
 
+# Import history tasks
+from .history import record_metric_history
+
 # Import metrics tasks
-from .metrics import scrape_all_service_metrics, scrape_service_metrics
+from .metrics import (
+    scrape_all_organization_usage_metrics,
+    scrape_all_service_metrics,
+    scrape_service_metrics,
+)
 
 __all__ = [
     # DPNT tasks
     "import_dpnt_dataset",
+    # History tasks
+    "record_metric_history",
     # Metrics tasks
+    "scrape_all_organization_usage_metrics",
     "scrape_all_service_metrics",
     "scrape_service_metrics",
     # Datagouv tasks

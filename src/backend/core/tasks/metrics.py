@@ -8,6 +8,7 @@ import csv
 import io
 import logging
 import time
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
 
@@ -17,9 +18,19 @@ from django.utils import timezone
 import requests
 from celery import shared_task
 
-from ..models import Account, Metric, Organization, Service
+from ..models import Account, Metric, Organization, Service, ServiceSubscription
 
 logger = logging.getLogger(__name__)
+
+# Pause between two organizations requested one by one, like the pause between
+# two pages.
+ORGANIZATION_PAUSE_SECONDS = 1
+
+# Metric.value holds 20 digits, 6 of them decimals.
+METRIC_VALUE_LIMIT = Decimal(10) ** 14
+
+# Items held before they are stored while requesting organizations one by one.
+STORE_BATCH_SIZE = 1000
 
 
 @shared_task
@@ -151,6 +162,113 @@ def scrape_service_usage_metrics(service: Service, filters: Dict[str, Any] = Non
         store_service_metrics(service, metrics_data)
 
 
+@shared_task
+def scrape_all_organization_usage_metrics():
+    """
+    Scrape the organization-level usage metrics of the services that cannot
+    list them in bulk (Celery task).
+
+    A service opts in with `usage_metrics_org_scrape` in its config. Each
+    organization with an active subscription is then requested on its own, which
+    can take a while: run it well before the metric history is recorded.
+    """
+    results = []
+    for service in Service.objects.filter(is_active=True):
+        if (service.config or {}).get("usage_metrics_org_scrape"):
+            results.append(scrape_organization_usage_metrics(service))
+    return {"service_results": results, "timestamp": timezone.now().isoformat()}
+
+
+def _check_metric_values(items: List[Dict[str, Any]]) -> None:
+    """Raise ValueError unless every metric value can be stored in `Metric.value`."""
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError(f"Unexpected metrics item of type {type(item).__name__}")
+        metrics = item.get("metrics")
+        if metrics is None:
+            continue
+        if not isinstance(metrics, dict):
+            raise ValueError(f"Unexpected metrics of type {type(metrics).__name__}")
+        for name, value in metrics.items():
+            if value is None:
+                continue
+            try:
+                number = Decimal(str(value))
+            except InvalidOperation as e:
+                raise ValueError(f"Metric {name} is not a number: {value!r}") from e
+            if not number.is_finite() or abs(number) >= METRIC_VALUE_LIMIT:
+                raise ValueError(f"Metric {name} is out of range: {value!r}")
+
+
+def scrape_organization_usage_metrics(service: Service) -> Dict[str, Any]:
+    """
+    Request the usage endpoint once per organization with an active
+    subscription to the service, and store what it returns.
+
+    A failing organization is logged and skipped, it does not stop the others:
+    its stored value stays as it was, and the history carries it over. Nothing
+    is swept here.
+    """
+    if not (service.config or {}).get("usage_metrics_endpoint"):
+        logger.error("No usage metrics endpoint configured for service %s", service)
+        return {"service": str(service), "status": "error", "organizations": 0}
+
+    sirets = list(
+        ServiceSubscription.objects.filter(service=service, is_active=True)
+        .exclude(organization__siret__isnull=True)
+        .exclude(organization__siret="")
+        .values_list("organization__siret", flat=True)
+        .distinct()
+    )
+
+    items: List[Dict[str, Any]] = []
+    failed = 0
+    stored = 0
+    for index, siret in enumerate(sirets):
+        if index:
+            time.sleep(ORGANIZATION_PAUSE_SECONDS)
+        try:
+            fetched = fetch_usage_metrics_from_service(
+                service,
+                {
+                    "account_type": "organization",
+                    "account_id_key": "siret",
+                    "account_id_value": siret,
+                },
+            )
+            # Checked before joining the batch: one bad value would make the
+            # whole batch fail to store.
+            _check_metric_values(fetched)
+            items.extend(fetched)
+        except (requests.RequestException, ValueError, KeyError) as e:
+            failed += 1
+            logger.error(
+                "Error fetching usage metrics of organization %s for service %s: %s",
+                siret,
+                service,
+                str(e),
+            )
+        if len(items) >= STORE_BATCH_SIZE:
+            stored += store_service_metrics(service, items)
+            items = []
+    if items:
+        stored += store_service_metrics(service, items)
+
+    logger.info(
+        "Organization usage metrics for service %s: %d organizations, %d failed",
+        service,
+        len(sirets),
+        failed,
+    )
+    return {
+        "service": str(service),
+        "status": "success",
+        "organizations": len(sirets),
+        "failed": failed,
+        "metrics_stored": stored,
+    }
+
+
 def fetch_usage_metrics_from_service(
     service: Service, filters: Dict[str, Any] = None
 ) -> List[Dict[str, Any]]:
@@ -264,10 +382,18 @@ def fetch_metrics_from_endpoint(
 
         if isinstance(data, list):
             data = {"results": data, "count": len(data)}
+        if not isinstance(data, dict):
+            raise ValueError(
+                f"Unexpected metrics response of type {type(data).__name__}"
+            )
 
         # Extract pagination info
         count = data.get("count", 0)
         results = data.get("results", [])
+        if not isinstance(results, list):
+            raise ValueError(
+                f"Unexpected metrics results of type {type(results).__name__}"
+            )
 
         if not results:
             logger.info("No more results at offset %d", offset)
