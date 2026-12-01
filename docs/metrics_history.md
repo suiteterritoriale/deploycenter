@@ -43,11 +43,17 @@ metrics are not recorded.
 
 ## Carried values
 
-Every day of an active subscription has a row, because the usage is billed daily.
-When the value was not refreshed that day (failed scrape, organization dropped
-from the feed), the last known value is recorded with `is_carried=True`. Days
-missed since the last run are filled the same way, up to `MAX_CARRIED_GAP_DAYS`.
-Past that, the pair starts over: it has most likely been unsubscribed meanwhile.
+The usage is billed daily, so an active subscription gets a row every day, as
+long as there is a value to record: a current `Metric`, or a row recorded in the
+last `MAX_CARRIED_GAP_DAYS` days to carry over. When the value was not refreshed
+that day (failed scrape, organization dropped from the feed), the last known
+value is recorded with `is_carried=True`. Days missed since the last run are
+filled the same way. Past that window, the pair starts over: it has most likely
+been unsubscribed meanwhile.
+
+The days filled in belong to the operator of the last row recorded, and are
+billed at its price. When the subscription was transferred meanwhile, the date
+is unknown, so the new operator only gets the days from the run on.
 
 ## Fee
 
@@ -59,7 +65,7 @@ day.
 
 The fee is computed when the day is recorded and stored on the row (`fee`), so
 changing the price only applies from the next recording on. It is empty when no
-price is configured. The history keys are expected to be amounts of bytes.
+price is configured. The API returns no fee for a period where any day has none. The history keys are expected to be amounts of bytes.
 
 ## Units
 

@@ -8,6 +8,7 @@ import csv
 import io
 import logging
 import time
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
 
@@ -24,6 +25,9 @@ logger = logging.getLogger(__name__)
 # Pause between two organizations requested one by one, like the pause between
 # two pages.
 ORGANIZATION_PAUSE_SECONDS = 1
+
+# Metric.value holds 20 digits, 6 of them decimals.
+METRIC_VALUE_LIMIT = Decimal(10) ** 14
 
 # Items held before they are stored while requesting organizations one by one.
 STORE_BATCH_SIZE = 1000
@@ -175,6 +179,25 @@ def scrape_all_organization_usage_metrics():
     return {"service_results": results, "timestamp": timezone.now().isoformat()}
 
 
+def _check_metric_values(items: List[Dict[str, Any]]) -> None:
+    """Raise ValueError unless every metric value can be stored in `Metric.value`."""
+    for item in items:
+        metrics = item.get("metrics") if isinstance(item, dict) else None
+        if metrics is None:
+            continue
+        if not isinstance(metrics, dict):
+            raise ValueError(f"Unexpected metrics of type {type(metrics).__name__}")
+        for name, value in metrics.items():
+            if value is None:
+                continue
+            try:
+                number = Decimal(str(value))
+            except InvalidOperation as e:
+                raise ValueError(f"Metric {name} is not a number: {value!r}") from e
+            if not number.is_finite() or abs(number) >= METRIC_VALUE_LIMIT:
+                raise ValueError(f"Metric {name} is out of range: {value!r}")
+
+
 def scrape_organization_usage_metrics(service: Service) -> Dict[str, Any]:
     """
     Request the usage endpoint once per organization with an active
@@ -203,16 +226,18 @@ def scrape_organization_usage_metrics(service: Service) -> Dict[str, Any]:
         if index:
             time.sleep(ORGANIZATION_PAUSE_SECONDS)
         try:
-            items.extend(
-                fetch_usage_metrics_from_service(
-                    service,
-                    {
-                        "account_type": "organization",
-                        "account_id_key": "siret",
-                        "account_id_value": siret,
-                    },
-                )
+            fetched = fetch_usage_metrics_from_service(
+                service,
+                {
+                    "account_type": "organization",
+                    "account_id_key": "siret",
+                    "account_id_value": siret,
+                },
             )
+            # Checked before joining the batch: one bad value would make the
+            # whole batch fail to store.
+            _check_metric_values(fetched)
+            items.extend(fetched)
         except (requests.RequestException, ValueError, KeyError) as e:
             failed += 1
             logger.error(
@@ -355,10 +380,18 @@ def fetch_metrics_from_endpoint(
 
         if isinstance(data, list):
             data = {"results": data, "count": len(data)}
+        if not isinstance(data, dict):
+            raise ValueError(
+                f"Unexpected metrics response of type {type(data).__name__}"
+            )
 
         # Extract pagination info
         count = data.get("count", 0)
         results = data.get("results", [])
+        if not isinstance(results, list):
+            raise ValueError(
+                f"Unexpected metrics results of type {type(results).__name__}"
+            )
 
         if not results:
             logger.info("No more results at offset %d", offset)

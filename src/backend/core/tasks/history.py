@@ -87,8 +87,8 @@ def _current_values(service: Service, keys: list[str]) -> dict:
 
 
 def _previous_values(service: Service, keys: list[str], day: datetime.date) -> dict:
-    """Return {(organization_id, key): (date, value)}, the last row recorded
-    before `day`, within the days a gap is filled in for."""
+    """Return {(organization_id, key): (date, value, operator_id)}, the last row
+    recorded before `day`, within the days a gap is filled in for."""
     rows = (
         MetricHistory.objects.filter(
             service=service,
@@ -98,11 +98,11 @@ def _previous_values(service: Service, keys: list[str], day: datetime.date) -> d
         )
         .order_by("organization_id", "key", "-date")
         .distinct("organization_id", "key")
-        .values_list("organization_id", "key", "date", "value")
+        .values_list("organization_id", "key", "date", "value", "operator_id")
     )
     return {
-        (organization_id, key): (date, value)
-        for organization_id, key, date, value in rows
+        (organization_id, key): (date, value, operator_id)
+        for organization_id, key, date, value, operator_id in rows
     }
 
 
@@ -119,11 +119,10 @@ def _daily_rates(service: Service, operator_ids: set) -> dict:
             rates[operator.id] = Decimal(str(price)) * 12 / DAYS_PER_YEAR
         except InvalidOperation:
             logger.error(
-                "Invalid %s for service %s and operator %s: %r",
+                "Invalid %s for service %s and operator %s",
                 PRICE_CONFIG_KEY,
                 service,
                 operator,
-                price,
             )
     return rates
 
@@ -142,6 +141,11 @@ def record_service_metric_history(
     Each row also stores its fee, from the price configured when it is recorded,
     so changing the price does not rewrite the days already billed.
 
+    The operator of a row is the one running the subscription on `day`. The days
+    filled in belong to the operator of the last row recorded: when the
+    subscription was transferred meanwhile, the date is unknown and the current
+    operator is not assumed to have run it. Their fee follows that operator.
+
     Rerunning for the same day overwrites its rows.
     """
     operators = dict(
@@ -149,14 +153,18 @@ def record_service_metric_history(
             "organization_id", "operator_id"
         )
     )
-    rates = _daily_rates(service, set(operators.values()))
     current = _current_values(service, keys)
     previous = _previous_values(service, keys, day)
+    rates = _daily_rates(
+        service,
+        set(operators.values())
+        | {operator_id for *_, operator_id in previous.values()},
+    )
 
     rows = []
 
-    def add_row(organization_id, key, date, value, is_carried):
-        rate = rates[operators[organization_id]]
+    def add_row(organization_id, key, date, value, is_carried, operator_id):
+        rate = rates[operator_id]
         rows.append(
             MetricHistory(
                 date=date,
@@ -166,19 +174,21 @@ def record_service_metric_history(
                 fee=None if rate is None else value / BYTES_PER_GB * rate,
                 service=service,
                 organization_id=organization_id,
-                operator_id=operators[organization_id],
+                operator_id=operator_id,
             )
         )
 
-    for organization_id in operators:
+    for organization_id, operator_id in operators.items():
         for key in keys:
             last = previous.get((organization_id, key))
             measured = current.get((organization_id, key))
             if measured:
                 value, measured_on = measured
-                add_row(organization_id, key, day, value, measured_on < day)
+                add_row(
+                    organization_id, key, day, value, measured_on < day, operator_id
+                )
             elif last:
-                add_row(organization_id, key, day, last[1], True)
+                add_row(organization_id, key, day, last[1], True, operator_id)
             else:
                 continue
             if last:
@@ -189,6 +199,7 @@ def record_service_metric_history(
                         last[0] + datetime.timedelta(days=offset),
                         last[1],
                         True,
+                        last[2],
                     )
 
     MetricHistory.objects.bulk_create(

@@ -134,6 +134,57 @@ def test_fee_is_null_without_a_price(setup):
     assert response.json()["results"][0]["value"] == "1000.000000"
 
 
+def test_fee_is_null_when_only_some_days_have_one(setup):
+    """A price set part way through the month gives no partial total."""
+    models.MetricHistory.objects.filter(service=setup["drive"], date=_day(2)).update(
+        fee=None
+    )
+
+    month = _get(
+        setup,
+        granularity="month",
+        start="2026-11-01",
+        end="2026-11-30",
+        service=setup["drive"].id,
+    )
+    days = _get(
+        setup,
+        granularity="day",
+        start="2026-11-01",
+        end="2026-11-03",
+        service=setup["drive"].id,
+    )
+
+    assert [row["fee"] for row in month.json()["results"]] == [None]
+    assert [row["fee"] for row in days.json()["results"]] == [
+        "0.7500000000",
+        None,
+        "0.7500000000",
+    ]
+
+
+def test_carried_rows_count_like_measured_ones(setup):
+    """A carried day is billed and averaged as any other."""
+    models.MetricHistory.objects.filter(service=setup["drive"], date=_day(3)).update(
+        is_carried=True
+    )
+
+    response = _get(
+        setup,
+        granularity="month",
+        start="2026-11-01",
+        end="2026-11-30",
+        service=setup["drive"].id,
+    )
+
+    result = response.json()["results"][0]
+    assert (result["value"], result["fee"], result["days"]) == (
+        "220.000000",
+        "2.2500000000",
+        3,
+    )
+
+
 def test_results_cover_every_service_and_key_by_default(setup):
     """Without filters, each service and key has its own result."""
     _record(

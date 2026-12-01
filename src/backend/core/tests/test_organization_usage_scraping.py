@@ -124,6 +124,53 @@ def test_a_failing_organization_does_not_stop_the_others():
 
 
 @responses.activate
+@pytest.mark.parametrize("bad_value", ["lots", 10**20, "NaN"])
+def test_an_organization_with_an_unstorable_value_is_counted_as_failed(bad_value):
+    """It joins no batch: the others, before and after it, are still stored."""
+    service = _service()
+    before = _subscribe(service, "11111111111111")
+    _subscribe(service, "22222222222222")
+    after = _subscribe(service, "33333333333333")
+    _mock_organization("11111111111111", 1000)
+    _mock_organization("22222222222222", bad_value)
+    _mock_organization("33333333333333", 3000)
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert result["failed"] == 1
+    assert set(models.Metric.objects.values_list("organization_id", flat=True)) == {
+        before.id,
+        after.id,
+    }
+
+
+@responses.activate
+@pytest.mark.parametrize("body", ["oops", 12, {"results": "oops"}])
+def test_a_malformed_response_is_counted_as_failed(body):
+    """A body that is not a list of results does not stop the others."""
+    service = _service()
+    _subscribe(service, "11111111111111")
+    working = _subscribe(service, "22222222222222")
+    responses.get(
+        ENDPOINT,
+        json=body,
+        match=[
+            matchers.query_param_matcher(
+                {"account_id_value": "11111111111111"}, strict_match=False
+            )
+        ],
+    )
+    _mock_organization("22222222222222", 2000)
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert result["failed"] == 1
+    assert list(models.Metric.objects.values_list("organization_id", flat=True)) == [
+        working.id
+    ]
+
+
+@responses.activate
 def test_a_failure_keeps_the_value_already_stored():
     """The stored value is neither removed nor changed by a failing request."""
     service = _service()

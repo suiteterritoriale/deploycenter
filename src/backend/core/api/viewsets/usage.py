@@ -87,8 +87,12 @@ class OperatorUsageView(APIView):
     organizations the operator ran a subscription for on each day:
         - period: the day, or the first day of the month.
         - value: the total of the day. For a month, the average of its days.
-        - fee: the fees of the period in euros, null when no price is configured.
+        - fee: the sum of the fees recorded with each day, in euros. Null unless
+          every recorded day of the period has one (no price configured, or
+          configured part way through), so a partial total is never returned.
         - days: the days of the period that have data.
+
+    A month ends at `end`: the current month only covers the days so far.
     """
 
     authentication_classes = [
@@ -124,7 +128,11 @@ class OperatorUsageView(APIView):
         rows = (
             queryset.values("period", "service_id", "key")
             .annotate(
-                total=Sum("value"), fee=Sum("fee"), days=Count("date", distinct=True)
+                total=Sum("value"),
+                fee_total=Sum("fee"),
+                rows=Count("pk"),
+                priced_rows=Count("fee"),
+                days=Count("date", distinct=True),
             )
             .order_by("period", "service_id", "key")
         )
@@ -137,7 +145,11 @@ class OperatorUsageView(APIView):
                         "service": row["service_id"],
                         "key": row["key"],
                         "value": _decimal(row["total"] / row["days"], 6),
-                        "fee": None if row["fee"] is None else _decimal(row["fee"], 10),
+                        "fee": (
+                            None
+                            if row["priced_rows"] < row["rows"]
+                            else _decimal(row["fee_total"], 10)
+                        ),
                         "days": row["days"],
                     }
                     for row in rows

@@ -236,8 +236,8 @@ def test_operator_is_the_one_running_the_subscription_that_day():
     second = factories.OperatorFactory()
     organization = _subscribed(service, first)
     _metric(service, organization, 100)
-    yesterday = TODAY - datetime.timedelta(days=1)
-    record_service_metric_history(service, KEYS, yesterday)
+    last_run = TODAY - datetime.timedelta(days=3)
+    record_service_metric_history(service, KEYS, last_run)
 
     models.ServiceSubscription.objects.filter(organization=organization).update(
         operator=second
@@ -248,7 +248,41 @@ def test_operator_is_the_one_running_the_subscription_that_day():
         row.date: row.operator
         for row in models.MetricHistory.objects.filter(organization=organization)
     }
-    assert operators == {yesterday: first, TODAY: second}
+    # The days no run recorded are not given to the new operator: the transfer
+    # date is unknown, so they stay with the one that ran it last.
+    assert operators == {
+        last_run: first,
+        last_run + datetime.timedelta(days=1): first,
+        last_run + datetime.timedelta(days=2): first,
+        TODAY: second,
+    }
+
+
+def test_filled_days_are_billed_at_the_previous_operators_price():
+    """The fee of a filled day follows the operator it is attributed to."""
+    service = factories.ServiceFactory(config={"price_eur_per_gb_month": "0.10"})
+    first = factories.OperatorFactory()
+    second = factories.OperatorFactory()
+    factories.OperatorServiceConfigFactory(
+        operator=second,
+        service=service,
+        config_override={"price_eur_per_gb_month": "0.20"},
+    )
+    organization = _subscribed(service, first)
+    _metric(service, organization, 1_000_000_000)
+    last_run = TODAY - datetime.timedelta(days=2)
+    record_service_metric_history(service, KEYS, last_run)
+
+    models.ServiceSubscription.objects.filter(organization=organization).update(
+        operator=second
+    )
+    record_service_metric_history(service, KEYS, TODAY)
+
+    assert _fees(service) == {
+        last_run: _daily_fee(1, "0.10"),
+        last_run + datetime.timedelta(days=1): _daily_fee(1, "0.10"),
+        TODAY: _daily_fee(1, "0.20"),
+    }
 
 
 def _daily_fee(gigabytes, monthly_price):
