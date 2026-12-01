@@ -1,0 +1,58 @@
+.dc__convention {
+  &__tiles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin-bottom: 1rem;
+  }
+
+  &__tile {
+    flex: 1;
+    min-width: 220px;
+    padding: 1.5rem;
+    background: var(--c--theme--colors--greyscale-000);
+    border: 1px solid var(--c--theme--colors--greyscale-200);
+    border-radius: 8px;
+
+    &__label {
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--c--theme--colors--greyscale-600);
+      margin-bottom: 0.5rem;
+    }
+
+    &__value {
+      font-size: 2rem;
+      font-weight: 700;
+      color: var(--c--theme--colors--primary-600);
+    }
+  }
+
+  &__controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1rem;
+  }
+
+  &__segmented {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  &__chart {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 400px;
+    padding: 1.5rem;
+    background: var(--c--theme--colors--greyscale-000);
+    border: 1px solid var(--c--theme--colors--greyscale-200);
+    border-radius: 8px;
+    color: var(--c--theme--colors--greyscale-500);
+    text-align: center;
+  }
+}

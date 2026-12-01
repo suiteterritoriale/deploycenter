@@ -609,3 +609,44 @@ export const getOperatorMetricKeys = async (
   );
   return (await response.json()) as { results: MetricKey[] };
 };
+
+export type UsageGranularity = "day" | "month";
+
+export type UsagePoint = {
+  // The day, or the first day of the month (YYYY-MM-DD).
+  period: string;
+  service: number;
+  key: string;
+  // Bytes. For a month, the average of its daily totals.
+  value: string;
+  // Euros, null when the service has no price configured.
+  fee: string | null;
+  // The days of the period that have data.
+  days: number;
+};
+
+export type UsageParams = {
+  granularity: UsageGranularity;
+  start?: string;
+  end?: string;
+};
+
+/**
+ * The usage history of the operator: one point per period, service and key,
+ * summed over its organizations.
+ */
+export const getOperatorUsage = async (
+  operatorId: string,
+  params: UsageParams
+): Promise<{ results: UsagePoint[] }> => {
+  const url = new URL(`/`, window.location.origin);
+  url.searchParams.append("granularity", params.granularity);
+  if (params.start) {
+    url.searchParams.append("start", params.start);
+  }
+  if (params.end) {
+    url.searchParams.append("end", params.end);
+  }
+  const response = await fetchAPI(`operators/${operatorId}/usage/` + url.search);
+  return (await response.json()) as { results: UsagePoint[] };
+};

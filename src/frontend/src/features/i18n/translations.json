@@ -12,6 +12,7 @@
         "aria_label": "Navigation principale",
         "organizations": "Adhérents",
         "metrics": "Métriques",
+        "convention": "Espace convention",
         "beta": "Bêta"
       },
       "home": {
@@ -446,6 +447,34 @@
           "mailbox": "Boîte mail",
           "organization": "Organisation",
           "none": "Organisation (sans compte)"
+        }
+      },
+      "convention": {
+        "title": "Espace convention",
+        "subtitle": "Suivez l'usage de vos services et la redevance associée",
+        "tabs": {
+          "all": "Tous les services"
+        },
+        "granularity": {
+          "day": "Jour",
+          "month": "Mois"
+        },
+        "unit": {
+          "gb": "Go",
+          "eur": "€"
+        },
+        "tiles": {
+          "current_storage": "Stockage actuel",
+          "current_fee": "Redevance du mois en cours (à date)",
+          "no_fee": "Aucun tarif configuré"
+        },
+        "chart": {
+          "loading": "Chargement…",
+          "error": "Impossible de charger l'usage",
+          "no_data": "Aucune donnée d'usage pour le moment",
+          "storage": "Stockage",
+          "fee": "Redevance",
+          "days": "{{count}} jour(s) de données"
         }
       }
     }
