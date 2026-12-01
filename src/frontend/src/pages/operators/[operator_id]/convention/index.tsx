@@ -95,13 +95,17 @@ export default function ConventionPage() {
     return [...ids].sort((a, b) => Number(a) - Number(b));
   }, [dailyQuery, monthlyQuery]);
 
+  // The selected service can disappear from the tabs (data reloaded, operator
+  // changed): fall back to all of them instead of charting nothing.
+  const selectedServiceId = serviceIds.includes(serviceId) ? serviceId : "";
+
   const daily = useMemo(
-    () => sumByPeriod(dailyQuery.data?.results ?? [], serviceId),
-    [dailyQuery.data, serviceId]
+    () => sumByPeriod(dailyQuery.data?.results ?? [], selectedServiceId),
+    [dailyQuery.data, selectedServiceId]
   );
   const monthly = useMemo(
-    () => sumByPeriod(monthlyQuery.data?.results ?? [], serviceId),
-    [monthlyQuery.data, serviceId]
+    () => sumByPeriod(monthlyQuery.data?.results ?? [], selectedServiceId),
+    [monthlyQuery.data, selectedServiceId]
   );
 
   const language = i18n.language;
@@ -140,7 +144,8 @@ export default function ConventionPage() {
   const chartData = series.map((point) => ({
     ...point,
     label: formatPeriod(point.period),
-    value: unit === "gb" ? point.gb : (point.fee ?? 0),
+    // A period with no fee is a gap, not a zero.
+    value: unit === "gb" ? point.gb : point.fee,
   }));
 
   // A day's fee is a fraction of a cent per GB, so it needs more digits.
@@ -282,8 +287,8 @@ export default function ConventionPage() {
               key={tab.id}
               size="small"
               color="brand"
-              variant={serviceId === tab.id ? "primary" : "secondary"}
-              aria-pressed={serviceId === tab.id}
+              variant={selectedServiceId === tab.id ? "primary" : "secondary"}
+              aria-pressed={selectedServiceId === tab.id}
               onClick={() => setServiceId(tab.id)}
             >
               {tab.label}
