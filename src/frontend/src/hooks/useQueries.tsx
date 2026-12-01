@@ -18,10 +18,12 @@ import {
   DomainCheck,
   getOperatorMetrics,
   getOperatorMetricKeys,
+  getOperatorUsage,
   MetricsParams,
   getOperatorAddOrganizations,
   previewAddOrganizations,
   addOrganizations,
+  UsageParams,
 } from "@/features/api/Repository";
 import { getOrganization } from "@/features/api/Repository";
 import { useEffect, useState } from "react";
@@ -491,6 +493,14 @@ export const useOperatorMetricKeys = (
     queryKey: ["operators", operatorId, "metrics", "keys", serviceId],
     queryFn: () => getOperatorMetricKeys(operatorId, serviceId),
     enabled: !!operatorId && !!serviceId,
+  });
+};
+
+export const useOperatorUsage = (operatorId: string, params: UsageParams) => {
+  return useQuery({
+    queryKey: ["operators", operatorId, "usage", params],
+    queryFn: () => getOperatorUsage(operatorId, params),
+    enabled: !!operatorId,
   });
 };
 

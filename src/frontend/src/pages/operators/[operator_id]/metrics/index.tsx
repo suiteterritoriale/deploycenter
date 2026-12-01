@@ -41,9 +41,9 @@ type Aggregation = "" | "sum" | "avg";
 const UNITS: Unit[] = ["MB", "GB", "TB"];
 
 const UNIT_DIVISORS: Record<Exclude<Unit, "">, number> = {
-  MB: 1024 ** 2,
-  GB: 1024 ** 3,
-  TB: 1024 ** 4,
+  MB: 1000 ** 2,
+  GB: 1000 ** 3,
+  TB: 1000 ** 4,
 };
 
 // One page of bars, kept to what a chart can still be read at. The axis sits at

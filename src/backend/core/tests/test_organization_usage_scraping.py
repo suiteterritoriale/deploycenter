@@ -1,0 +1,176 @@
+"""Tests for the organization-by-organization scrape of usage metrics."""
+
+import pytest
+import responses
+from responses import matchers
+
+from core import factories, models
+from core.tasks.metrics import (
+    scrape_all_organization_usage_metrics,
+    scrape_organization_usage_metrics,
+)
+
+pytestmark = pytest.mark.django_db
+
+ENDPOINT = "https://drive.example.test/external_api/v1.0/metrics/usage/"
+
+
+@pytest.fixture(name="pauses", autouse=True)
+def fixture_pauses(monkeypatch):
+    """Record the pauses between organizations instead of waiting."""
+    pauses = []
+    monkeypatch.setattr("core.tasks.metrics.time.sleep", pauses.append)
+    return pauses
+
+
+def _service(**config):
+    """A service with a usage endpoint."""
+    return factories.ServiceFactory(
+        config={
+            "usage_metrics_endpoint": ENDPOINT,
+            "usage_metrics_auth_token": "usage_token",
+            **config,
+        }
+    )
+
+
+def _subscribe(service, siret, is_active=True):
+    """An organization with the given SIRET, subscribed to the service."""
+    organization = factories.OrganizationFactory(siret=siret)
+    factories.ServiceSubscriptionFactory(
+        organization=organization,
+        service=service,
+        operator=factories.OperatorFactory(),
+        is_active=is_active,
+    )
+    return organization
+
+
+def _mock_organization(siret, storage_used=None, status=200):
+    """Mock the usage endpoint answering for one organization."""
+    results = (
+        []
+        if storage_used is None
+        else [
+            {
+                "account": {"type": "organization"},
+                "siret": siret,
+                "metrics": {"storage_used": storage_used},
+            }
+        ]
+    )
+    responses.get(
+        ENDPOINT,
+        status=status,
+        json={"count": len(results), "results": results},
+        match=[
+            matchers.query_param_matcher(
+                {
+                    "account_type": "organization",
+                    "account_id_key": "siret",
+                    "account_id_value": siret,
+                },
+                strict_match=False,
+            ),
+            matchers.header_matcher({"Authorization": "Bearer usage_token"}),
+        ],
+    )
+
+
+@responses.activate
+def test_requests_each_subscribed_organization_and_stores_the_totals(pauses):
+    """One request per organization with an active subscription and a SIRET."""
+    service = _service()
+    first = _subscribe(service, "11111111111111")
+    second = _subscribe(service, "22222222222222")
+    _subscribe(service, "33333333333333", is_active=False)
+    _subscribe(service, "")
+    _mock_organization("11111111111111", 1000)
+    _mock_organization("22222222222222", 2000)
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert len(responses.calls) == 2
+    assert result["organizations"] == 2
+    assert result["failed"] == 0
+    stored = {
+        metric.organization_id: (metric.value, metric.account.type)
+        for metric in models.Metric.objects.select_related("account")
+    }
+    assert stored == {
+        first.id: (1000, "organization"),
+        second.id: (2000, "organization"),
+    }
+    # One pause between the two requests, none before the first.
+    assert len(pauses) == 1
+
+
+@responses.activate
+def test_a_failing_organization_does_not_stop_the_others():
+    """The failure is counted, and the other organizations are stored."""
+    service = _service()
+    failing = _subscribe(service, "11111111111111")
+    working = _subscribe(service, "22222222222222")
+    _mock_organization("11111111111111", status=500)
+    _mock_organization("22222222222222", 2000)
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert result["failed"] == 1
+    assert list(models.Metric.objects.values_list("organization_id", flat=True)) == [
+        working.id
+    ]
+    assert not models.Metric.objects.filter(organization=failing).exists()
+
+
+@responses.activate
+def test_a_failure_keeps_the_value_already_stored():
+    """The stored value is neither removed nor changed by a failing request."""
+    service = _service()
+    organization = _subscribe(service, "11111111111111")
+    account = factories.AccountFactory(organization=organization, type="organization")
+    factories.MetricFactory(
+        service=service,
+        organization=organization,
+        account=account,
+        key="storage_used",
+        value=1500,
+    )
+    _mock_organization("11111111111111", status=500)
+
+    scrape_organization_usage_metrics(service)
+
+    assert models.Metric.objects.get().value == 1500
+
+
+@responses.activate
+def test_without_usage_endpoint_nothing_is_requested():
+    """A service with no usage endpoint is reported, not requested."""
+    service = factories.ServiceFactory(config={"usage_metrics_org_scrape": True})
+    _subscribe(service, "11111111111111")
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert result["status"] == "error"
+    assert len(responses.calls) == 0
+
+
+@responses.activate
+def test_task_only_scrapes_the_services_that_opted_in():
+    """Services need `usage_metrics_org_scrape` in their config."""
+    opted_in = _service(usage_metrics_org_scrape=True)
+    not_opted_in = _service()
+    inactive = _service(usage_metrics_org_scrape=True)
+    models.Service.objects.filter(pk=inactive.pk).update(is_active=False)
+    for siret, service in (
+        ("11111111111111", opted_in),
+        ("22222222222222", not_opted_in),
+        ("33333333333333", inactive),
+    ):
+        _subscribe(service, siret)
+    _mock_organization("11111111111111", 1000)
+
+    result = scrape_all_organization_usage_metrics()
+
+    assert [row["service"] for row in result["service_results"]] == [str(opted_in)]
+    assert len(responses.calls) == 1

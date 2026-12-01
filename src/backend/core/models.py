@@ -1463,6 +1463,89 @@ class Metric(models.Model):
         return f"{self.key}: {self.value} for {self.service.name} - {org_name}{account_info}"
 
 
+class MetricHistory(models.Model):
+    """
+    One value per day of an organization-level metric, kept to bill and monitor
+    usage over time. Metric only holds the current value.
+    """
+
+    date = models.DateField(
+        _("date"),
+        help_text=_("Day this value applies to"),
+    )
+
+    key = models.CharField(
+        _("key"),
+        max_length=255,
+        help_text=_("Key identifier of the metric"),
+    )
+
+    value = models.DecimalField(
+        _("value"),
+        max_digits=20,
+        decimal_places=6,
+        help_text=_("Numeric value of the metric"),
+    )
+
+    is_carried = models.BooleanField(
+        _("carried"),
+        default=False,
+        help_text=_("Whether the value is the previous one, not measured that day"),
+    )
+
+    fee = models.DecimalField(
+        _("fee"),
+        max_digits=20,
+        decimal_places=10,
+        null=True,
+        blank=True,
+        help_text=_(
+            "Usage fee of the day in euros, from the price configured when it was "
+            "recorded. Empty when no price was configured."
+        ),
+    )
+
+    service = models.ForeignKey(
+        Service,
+        on_delete=models.CASCADE,
+        related_name="metric_history",
+        verbose_name=_("service"),
+    )
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="metric_history",
+        verbose_name=_("organization"),
+    )
+
+    operator = models.ForeignKey(
+        Operator,
+        on_delete=models.CASCADE,
+        related_name="metric_history",
+        verbose_name=_("operator"),
+        help_text=_("Operator running the subscription on that day"),
+    )
+
+    class Meta:
+        db_table = "deploycenter_metric_history"
+        verbose_name = _("metric history")
+        verbose_name_plural = _("metric history")
+        ordering = ["-date", "key"]
+        indexes = [
+            models.Index(fields=["operator", "date"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["date", "service", "organization", "key"],
+                name="unique_metric_history_per_day",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.date} {self.key}: {self.value}"
+
+
 class Entitlement(BaseModel):
     """
     Entitlement model representing an entitlement for a service subscription.

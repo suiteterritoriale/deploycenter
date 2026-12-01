@@ -17,9 +17,16 @@ from django.utils import timezone
 import requests
 from celery import shared_task
 
-from ..models import Account, Metric, Organization, Service
+from ..models import Account, Metric, Organization, Service, ServiceSubscription
 
 logger = logging.getLogger(__name__)
+
+# Pause between two organizations requested one by one, like the pause between
+# two pages.
+ORGANIZATION_PAUSE_SECONDS = 1
+
+# Items held before they are stored while requesting organizations one by one.
+STORE_BATCH_SIZE = 1000
 
 
 @shared_task
@@ -149,6 +156,90 @@ def scrape_service_usage_metrics(service: Service, filters: Dict[str, Any] = Non
         return
     if metrics_data:
         store_service_metrics(service, metrics_data)
+
+
+@shared_task
+def scrape_all_organization_usage_metrics():
+    """
+    Scrape the organization-level usage metrics of the services that cannot
+    list them in bulk (Celery task).
+
+    A service opts in with `usage_metrics_org_scrape` in its config. Each
+    organization with an active subscription is then requested on its own, which
+    can take a while: run it well before the metric history is recorded.
+    """
+    results = []
+    for service in Service.objects.filter(is_active=True):
+        if (service.config or {}).get("usage_metrics_org_scrape"):
+            results.append(scrape_organization_usage_metrics(service))
+    return {"service_results": results, "timestamp": timezone.now().isoformat()}
+
+
+def scrape_organization_usage_metrics(service: Service) -> Dict[str, Any]:
+    """
+    Request the usage endpoint once per organization with an active
+    subscription to the service, and store what it returns.
+
+    A failing organization is logged and skipped, it does not stop the others:
+    its stored value stays as it was, and the history carries it over. Nothing
+    is swept here.
+    """
+    if not (service.config or {}).get("usage_metrics_endpoint"):
+        logger.error("No usage metrics endpoint configured for service %s", service)
+        return {"service": str(service), "status": "error", "organizations": 0}
+
+    sirets = list(
+        ServiceSubscription.objects.filter(service=service, is_active=True)
+        .exclude(organization__siret__isnull=True)
+        .exclude(organization__siret="")
+        .values_list("organization__siret", flat=True)
+        .distinct()
+    )
+
+    items: List[Dict[str, Any]] = []
+    failed = 0
+    stored = 0
+    for index, siret in enumerate(sirets):
+        if index:
+            time.sleep(ORGANIZATION_PAUSE_SECONDS)
+        try:
+            items.extend(
+                fetch_usage_metrics_from_service(
+                    service,
+                    {
+                        "account_type": "organization",
+                        "account_id_key": "siret",
+                        "account_id_value": siret,
+                    },
+                )
+            )
+        except (requests.RequestException, ValueError, KeyError) as e:
+            failed += 1
+            logger.error(
+                "Error fetching usage metrics of organization %s for service %s: %s",
+                siret,
+                service,
+                str(e),
+            )
+        if len(items) >= STORE_BATCH_SIZE:
+            stored += store_service_metrics(service, items)
+            items = []
+    if items:
+        stored += store_service_metrics(service, items)
+
+    logger.info(
+        "Organization usage metrics for service %s: %d organizations, %d failed",
+        service,
+        len(sirets),
+        failed,
+    )
+    return {
+        "service": str(service),
+        "status": "success",
+        "organizations": len(sirets),
+        "failed": failed,
+        "metrics_stored": stored,
+    }
 
 
 def fetch_usage_metrics_from_service(
