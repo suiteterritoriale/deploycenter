@@ -35,7 +35,7 @@ const UNITS: Unit[] = ["gb", "eur"];
 type Point = {
   period: string;
   gb: number;
-  // Null when none of the services has a price configured.
+  // Null when any of the services has no fee for the period.
   fee: number | null;
   days: number;
 };
@@ -48,6 +48,7 @@ type Point = {
  */
 const sumByPeriod = (points: UsagePoint[], serviceId: string): Point[] => {
   const byPeriod = new Map<string, Point>();
+  const unpriced = new Set<string>();
   for (const point of points) {
     if (point.key !== STORAGE_KEY) continue;
     if (serviceId && String(point.service) !== serviceId) continue;
@@ -58,11 +59,18 @@ const sumByPeriod = (points: UsagePoint[], serviceId: string): Point[] => {
       days: 0,
     };
     entry.gb += parseFloat(point.value) / BYTES_PER_GB;
-    if (point.fee !== null) {
+    if (point.fee === null) {
+      unpriced.add(point.period);
+    } else {
       entry.fee = (entry.fee ?? 0) + parseFloat(point.fee);
     }
     entry.days = Math.max(entry.days, point.days);
     byPeriod.set(point.period, entry);
+  }
+  // A total missing the fee of one service would pass for the whole bill.
+  for (const period of unpriced) {
+    const entry = byPeriod.get(period);
+    if (entry) entry.fee = null;
   }
   return [...byPeriod.values()].sort((a, b) => a.period.localeCompare(b.period));
 };
