@@ -124,6 +124,8 @@ class ProConnectPartnersError(Exception):
     ``unknown_outcome`` is set when the request may have reached api-partenaires
     without us seeing the answer (a timeout, a dropped connection): the call may
     have been applied.
+
+    ``idp_id`` is the provider that refused the domains, when known.
     """
 
     def __init__(
@@ -133,12 +135,14 @@ class ProConnectPartnersError(Exception):
         error_code=None,
         domains=None,
         unknown_outcome=False,
+        idp_id=None,
     ):
         super().__init__(message)
         self.status_code = status_code
         self.error_code = error_code
         self.domains = domains or []
         self.unknown_outcome = unknown_outcome
+        self.idp_id = idp_id
 
 
 def validate_idp_id(idp_id: str) -> str:
@@ -665,7 +669,9 @@ def idp_routed_domains(idp_id: str) -> list[str]:
     return routed_domains_by_idp().get(idp_id, [])
 
 
-def _refusal_error(refused: dict[str, list[str]]) -> ProConnectPartnersError:
+def _refusal_error(
+    idp_id: str, refused: dict[str, list[str]]
+) -> ProConnectPartnersError:
     """One error for the domains the provider refused, grouped by reason.
 
     Carries the first reason in ``DOMAIN_REFUSAL_ERRORS`` order: the user fixes
@@ -676,6 +682,7 @@ def _refusal_error(refused: dict[str, list[str]]) -> ProConnectPartnersError:
         f"api-partenaires refused {', '.join(refused[code])}: {code}",
         error_code=code,
         domains=refused[code],
+        idp_id=idp_id,
     )
 
 
@@ -753,7 +760,7 @@ def _apply_changes(
             if changed:
                 applied.append(("attach", domain))
     if refused:
-        raise _refusal_error(refused)
+        raise _refusal_error(idp_id, refused)
 
 
 def _push(

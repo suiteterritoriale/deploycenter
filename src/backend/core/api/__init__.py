@@ -17,9 +17,16 @@ from core.services.proconnect import (
     DOMAIN_TAKEN_ERROR,
     DOMAIN_UNREACHABLE_ERROR,
     ProConnectPartnersError,
+    get_prevalidated_domains,
 )
 
 logger = logging.getLogger(__name__)
+
+# Refused as not allowed although the deployed allowlist we fetched has the domains.
+PROCONNECT_PREVALIDATED_REFUSED_MESSAGE = (
+    "Le(s) domaine(s) {domains} ont bien été pré-validés mais restent "
+    "refusés par ProConnect. Veuillez retenter ultérieurement."
+)
 
 # User-facing text per api-partenaires error naming domains ({domains} is filled in).
 PROCONNECT_DOMAIN_ERROR_MESSAGES = {
@@ -56,6 +63,10 @@ def exception_handler(exc, context):
         # non-transient, actionable case: name the domains and say what to do
         # rather than "retry".
         message = PROCONNECT_DOMAIN_ERROR_MESSAGES.get(exc.error_code)
+        if message and exc.error_code == DOMAIN_NOT_ALLOWED_ERROR and exc.domains:
+            prevalidated = get_prevalidated_domains(exc.idp_id) if exc.idp_id else None
+            if prevalidated is not None and set(exc.domains) <= set(prevalidated):
+                message = PROCONNECT_PREVALIDATED_REFUSED_MESSAGE
         if message:
             logger.warning("ProConnect rejected domains %s: %s", exc.domains, exc)
             sentry_sdk.capture_exception(exc)

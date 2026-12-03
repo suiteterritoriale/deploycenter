@@ -10,6 +10,8 @@ import re
 from io import StringIO
 from unittest import mock
 
+from django.conf import settings
+from django.core.cache import caches
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection
@@ -35,6 +37,7 @@ from core.services.proconnect import (
     push_domain_changes,
     redact_credentials,
     sign_request,
+    store_prevalidated_domains,
     subscription_idp_id,
     sync_proconnect_provider,
 )
@@ -1235,6 +1238,46 @@ def test_activation_surfaces_domain_not_allowed_with_domains():
     assert not ServiceSubscription.objects.filter(
         service=service, organization=organization
     ).exists()
+
+
+@pytest.fixture(name="clear_allowlist_cache")
+def fixture_clear_allowlist_cache():
+    """Start and end with no cached deployed allowlist."""
+    cache = caches[settings.SESSION_CACHE_ALIAS]
+    cache.clear()
+    yield
+    cache.clear()
+
+
+@pytest.mark.usefixtures("clear_allowlist_cache")
+@pytest.mark.parametrize(
+    "deployed,expected,unexpected",
+    [
+        (["commune.fr"], "bien été pré-validés", "pas encore autorisés"),
+        (["autre.fr"], "pas encore autorisés", "bien été pré-validés"),
+    ],
+)
+@proconnect_settings
+@responses.activate
+def test_activation_tells_a_prevalidated_domain_refused_apart(
+    deployed, expected, unexpected
+):
+    """Refused as not allowed, the message says whether the deployed list has it."""
+    store_prevalidated_domains(IDP, deployed)
+    FakeProvider(refuse={"commune.fr": (403, "attached_email_domain_not_allowed")})
+    client, operator, organization, service = _proconnect_api_setup()
+
+    response = client.patch(
+        _subscription_url(operator, organization, service),
+        {"is_active": True},
+        format="json",
+    )
+
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert "commune.fr" in detail
+    assert expected in detail
+    assert unexpected not in detail
 
 
 @proconnect_settings
