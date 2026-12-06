@@ -18,6 +18,10 @@ from .api.viewsets.lagaufre import LagaufreViewSet
 from .api.viewsets.metrics import OperatorMetricsViewSet, SubscriptionsByServiceView
 from .api.viewsets.operator import OperatorViewSet
 from .api.viewsets.organization import OperatorOrganizationViewSet
+from .api.viewsets.organization_import import (
+    OperatorAddOrganizationsPreviewView,
+    OperatorAddOrganizationsView,
+)
 from .api.viewsets.proconnect import ProConnectAllowlistView
 from .api.viewsets.service import (
     OrganizationServiceSubscriptionEntitlementViewSet,
@@ -94,6 +98,16 @@ urlpatterns = [
                     include(
                         [
                             *operator_organization_router.urls,
+                            path(
+                                "add-organizations/preview/",
+                                OperatorAddOrganizationsPreviewView.as_view(),
+                                name="operator-add-organizations-preview",
+                            ),
+                            path(
+                                "add-organizations/",
+                                OperatorAddOrganizationsView.as_view(),
+                                name="operator-add-organizations",
+                            ),
                             path(
                                 "metrics/keys/",
                                 OperatorMetricsViewSet.as_view({"get": "keys"}),
