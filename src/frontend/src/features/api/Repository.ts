@@ -609,3 +609,70 @@ export const getOperatorMetricKeys = async (
   );
   return (await response.json()) as { results: MetricKey[] };
 };
+
+// Adding organizations from a list of INSEE codes and SIRENs.
+export type AddOrganizationsStatus =
+  | "new"
+  | "existing"
+  | "outside_scope"
+  | "not_found"
+  | "invalid";
+
+export type AddOrganizationsEntry = {
+  // The code as typed, cleaned up; the whole line when it is invalid.
+  code: string;
+  status: AddOrganizationsStatus;
+  // Null for a line that is invalid or matches nothing.
+  organization: {
+    id: string;
+    name: string;
+    type: string;
+    code_insee: string | null;
+    siren: string | null;
+    departement_code_insee: string | null;
+    population: number | null;
+  } | null;
+};
+
+// What the operator covers: an organization is in scope when it is in one of the
+// départements or in one of the EPCIs.
+export type OperatorScope = {
+  departements: string[];
+  epcis: { siren: string; name: string | null }[];
+};
+
+export type AddOrganizationsPreview = OperatorScope & {
+  entries: AddOrganizationsEntry[];
+  // Organizations outside the scope are a warning for those who can bypass it,
+  // a refusal for the others.
+  can_bypass_scope: boolean;
+};
+
+export const getOperatorAddOrganizations = async (
+  operatorId: string
+): Promise<OperatorScope> => {
+  const response = await fetchAPI(`operators/${operatorId}/add-organizations/`);
+  return (await response.json()) as OperatorScope;
+};
+
+export const previewAddOrganizations = async (
+  operatorId: string,
+  codes: string
+): Promise<AddOrganizationsPreview> => {
+  const response = await fetchAPI(
+    `operators/${operatorId}/add-organizations/preview/`,
+    { method: "POST", body: JSON.stringify({ codes }) }
+  );
+  return (await response.json()) as AddOrganizationsPreview;
+};
+
+export const addOrganizations = async (
+  operatorId: string,
+  data: { organizations: string[]; allow_outside_scope: boolean }
+): Promise<{ created: number; already_existing: number }> => {
+  const response = await fetchAPI(`operators/${operatorId}/add-organizations/`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+  return (await response.json()) as { created: number; already_existing: number };
+};

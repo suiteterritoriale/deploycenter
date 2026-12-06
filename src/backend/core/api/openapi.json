@@ -541,6 +541,135 @@
                 }
             }
         },
+        "/api/v1.0/operators/{operator_id}/add-organizations/": {
+            "get": {
+                "operationId": "operators_add_organizations_retrieve",
+                "description": "Return the départements and EPCIs the operator is limited to.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "operator_id",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-z-]*$"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "operators"
+                ],
+                "security": [
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Scope"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            },
+            "post": {
+                "operationId": "operators_add_organizations_create",
+                "description": "Add the organizations the preview listed.\n\nEverything is checked again here: the preview is advice, not a ticket.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "operator_id",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-z-]*$"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "operators"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AddOrganizationsRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AddOrganizationsResponse"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1.0/operators/{operator_id}/add-organizations/preview/": {
+            "post": {
+                "operationId": "operators_add_organizations_preview_create",
+                "description": "Resolve the codes and report what adding them would do.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "operator_id",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-z-]*$"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "operators"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PreviewRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "security": [
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PreviewResponse"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
         "/api/v1.0/operators/{operator_id}/metrics/": {
             "get": {
                 "operationId": "operators_metrics_retrieve",
@@ -1763,6 +1892,43 @@
                     }
                 }
             },
+            "AddOrganizationsRequest": {
+                "type": "object",
+                "description": "Validate the body of the confirmation endpoint.",
+                "properties": {
+                    "organizations": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "maxItems": 5000
+                    },
+                    "allow_outside_scope": {
+                        "type": "boolean",
+                        "default": false
+                    }
+                },
+                "required": [
+                    "organizations"
+                ]
+            },
+            "AddOrganizationsResponse": {
+                "type": "object",
+                "description": "The outcome of an addition.",
+                "properties": {
+                    "created": {
+                        "type": "integer"
+                    },
+                    "already_existing": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "already_existing",
+                    "created"
+                ]
+            },
             "DomainCheck": {
                 "type": "object",
                 "description": "The domains check payload. Documentation/schema only.",
@@ -2723,6 +2889,75 @@
                     }
                 }
             },
+            "PreviewEntry": {
+                "type": "object",
+                "description": "One line of the preview.",
+                "properties": {
+                    "code": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string",
+                        "description": "One of: new, existing, outside_scope, not_found, invalid."
+                    },
+                    "organization": {
+                        "type": "object",
+                        "additionalProperties": {},
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "code",
+                    "organization",
+                    "status"
+                ]
+            },
+            "PreviewRequest": {
+                "type": "object",
+                "description": "Validate the body of the preview endpoint.",
+                "properties": {
+                    "codes": {
+                        "type": "string",
+                        "minLength": 1
+                    }
+                },
+                "required": [
+                    "codes"
+                ]
+            },
+            "PreviewResponse": {
+                "type": "object",
+                "description": "The preview of an addition.",
+                "properties": {
+                    "departements": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "epcis": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ScopeEpci"
+                        }
+                    },
+                    "entries": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PreviewEntry"
+                        }
+                    },
+                    "can_bypass_scope": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "can_bypass_scope",
+                    "departements",
+                    "entries",
+                    "epcis"
+                ]
+            },
             "ProConnectDomains": {
                 "type": "object",
                 "description": "The normalized domain buckets returned by the ``proconnect-domains`` action.\n\nDocumentation/schema only — the action returns the dict built by the service\nlayer, not a serialized model.",
@@ -2764,6 +2999,45 @@
                     "dpnt",
                     "manual",
                     "requested"
+                ]
+            },
+            "Scope": {
+                "type": "object",
+                "description": "The départements and EPCIs an operator is limited to.",
+                "properties": {
+                    "departements": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "epcis": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ScopeEpci"
+                        }
+                    }
+                },
+                "required": [
+                    "departements",
+                    "epcis"
+                ]
+            },
+            "ScopeEpci": {
+                "type": "object",
+                "description": "An EPCI of the operator's scope.",
+                "properties": {
+                    "siren": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "name",
+                    "siren"
                 ]
             },
             "Service": {
