@@ -2133,6 +2133,34 @@ class MetricAdmin(admin.ModelAdmin):
     )
 
 
+@admin.register(models.MetricHistory)
+class MetricHistoryAdmin(admin.ModelAdmin):
+    """Admin class for the MetricHistory model (read-only, written by a task)"""
+
+    list_display = (
+        "date",
+        "key",
+        "value",
+        "is_carried",
+        "service",
+        "organization",
+        "operator",
+    )
+    list_filter = ("key", "is_carried", "date", "operator", "service")
+    search_fields = ("organization__name", "service__name")
+    ordering = ("-date", "key")
+    list_select_related = ("service", "organization", "operator")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 class AccountServiceLinkInline(admin.TabularInline):
     """Inline admin for AccountServiceLink inside AccountAdmin."""
 

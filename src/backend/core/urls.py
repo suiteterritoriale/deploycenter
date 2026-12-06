@@ -26,6 +26,7 @@ from .api.viewsets.service import (
     ServiceLogoViewSet,
     SubscriptionEntitlementViewSet,
 )
+from .api.viewsets.usage import OperatorUsageView
 from .api.viewsets.user import UserViewSet
 
 # Create router and register viewsets
@@ -103,6 +104,11 @@ urlpatterns = [
                                 "metrics/",
                                 OperatorMetricsViewSet.as_view({"get": "list"}),
                                 name="operator-metrics",
+                            ),
+                            path(
+                                "usage/",
+                                OperatorUsageView.as_view(),
+                                name="operator-usage",
                             ),
                             re_path(
                                 r"^organizations/(?P<organization_id>[0-9a-z-]*)/",

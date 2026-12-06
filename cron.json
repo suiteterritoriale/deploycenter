@@ -10,6 +10,12 @@
       "command": "0 2 * * * python manage.py run_task scrape_all_service_metrics"
     },
     {
+      "command": "0 3 * * * python manage.py run_task scrape_all_organization_usage_metrics"
+    },
+    {
+      "command": "0 5 * * * python manage.py run_task record_metric_history"
+    },
+    {
       "command": "0 * * * * sh -c 'python manage.py proconnect_fetch_prevalidated; python manage.py proconnect_detect_drift'"
     },
     {
