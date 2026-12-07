@@ -1433,7 +1433,18 @@ class OperatorOrganizationRoleAdmin(admin.ModelAdmin):
         )
 
     def bulk_import_view(self, request):
-        """View for bulk importing SIRETs using native admin form rendering."""
+        """View for bulk importing SIRETs using native admin form rendering.
+
+        Deprecated: the "Add organizations" page of the operator interface replaces
+        it (INSEE codes and SIRENs only, see core/services/organization_import.py).
+        """
+        messages.warning(
+            request,
+            _(
+                "This page is deprecated and will be removed. Use the "
+                "'Add organizations' page of the operator interface instead."
+            ),
+        )
         if request.method == "POST":
             form = BulkSiretImportForm(request.POST)
             if form.is_valid():
@@ -1471,7 +1482,8 @@ class OperatorOrganizationRoleAdmin(admin.ModelAdmin):
 
         # Use Django's native admin add_view method with custom form
         return self.add_view(
-            request, extra_context={"title": _("Bulk Import SIRETs/SIRENs/INSEE")}
+            request,
+            extra_context={"title": _("Bulk Import SIRETs/SIRENs/INSEE (deprecated)")},
         )
 
     def bulk_import_results_view(self, request):

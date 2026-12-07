@@ -12,7 +12,68 @@
         "aria_label": "Navigation principale",
         "organizations": "Adhérents",
         "metrics": "Métriques",
+        "add_organizations": "Ajouter des adhérents",
         "beta": "Bêta"
+      },
+      "add_organizations": {
+        "title": "Ajouter des adhérents",
+        "subtitle": "Ajoutez des collectivités à votre périmètre à partir de leurs codes INSEE, SIREN ou SIRET",
+        "departements": "Départements",
+        "epcis": "EPCI",
+        "no_scope": "Aucun département ni EPCI n'est configuré pour cet opérateur : toutes les collectivités sont hors périmètre.",
+        "none": "aucun",
+        "scope_error": "Le périmètre de l'opérateur n'a pas pu être chargé. Rechargez la page.",
+        "codes": "Codes INSEE, SIREN et SIRET",
+        "codes_help": "Un code par ligne : code INSEE (5 caractères, communes, par exemple 01001 ou 2A004), SIREN (9 chiffres) ou SIRET (14 chiffres). Un SIREN ou un SIRET peut désigner une commune, un EPCI ou un département.",
+        "check": "Vérifier la liste",
+        "checking": "Vérification…",
+        "edit": "Modifier la liste",
+        "adding": "Ajout en cours…",
+        "confirm_one": "Ajouter {{count}} adhérent",
+        "confirm_other": "Ajouter {{count}} adhérents",
+        "summary": {
+          "new_one": "{{count}} à ajouter",
+          "new_other": "{{count}} à ajouter",
+          "existing_one": "{{count}} déjà adhérent",
+          "existing_other": "{{count}} déjà adhérents",
+          "outside_scope_one": "{{count}} hors périmètre",
+          "outside_scope_other": "{{count}} hors périmètre",
+          "not_found_one": "{{count}} introuvable",
+          "not_found_other": "{{count}} introuvables",
+          "invalid_one": "{{count}} invalide",
+          "invalid_other": "{{count}} invalides"
+        },
+        "status": {
+          "new": "À ajouter",
+          "existing": "Déjà adhérent",
+          "outside_scope": "Hors périmètre",
+          "not_found": "Introuvable",
+          "invalid": "Format invalide"
+        },
+        "outside_warning_one": "{{count}} collectivité est hors du périmètre de l'opérateur ({{scope}}). Vous pouvez l'ajouter malgré tout.",
+        "outside_warning_other": "{{count}} collectivités sont hors du périmètre de l'opérateur ({{scope}}). Vous pouvez les ajouter malgré tout.",
+        "outside_confirm_one": "Ajouter aussi la collectivité hors périmètre",
+        "outside_confirm_other": "Ajouter aussi les {{count}} collectivités hors périmètre",
+        "outside_refused_one": "{{count}} collectivité est hors du périmètre de l'opérateur ({{scope}}) et ne sera pas ajoutée.",
+        "outside_refused_other": "{{count}} collectivités sont hors du périmètre de l'opérateur ({{scope}}) et ne seront pas ajoutées.",
+        "table": {
+          "status": "Statut",
+          "code": "Code",
+          "name": "Nom",
+          "type": "Type",
+          "departement": "Département"
+        },
+        "types": {
+          "commune": "Commune",
+          "epci": "EPCI",
+          "departement": "Département"
+        },
+        "done_created_one": "{{count}} adhérent ajouté",
+        "done_created_other": "{{count}} adhérents ajoutés",
+        "done_existing_one": "{{count}} déjà adhérent",
+        "done_existing_other": "{{count}} déjà adhérents",
+        "add_more": "Ajouter d'autres adhérents",
+        "see_list": "Voir la liste des adhérents"
       },
       "home": {
         "title": "Espace Opérateur",

@@ -19,6 +19,9 @@ import {
   getOperatorMetrics,
   getOperatorMetricKeys,
   MetricsParams,
+  getOperatorAddOrganizations,
+  previewAddOrganizations,
+  addOrganizations,
 } from "@/features/api/Repository";
 import { getOrganization } from "@/features/api/Repository";
 import { useEffect, useState } from "react";
@@ -488,6 +491,39 @@ export const useOperatorMetricKeys = (
     queryKey: ["operators", operatorId, "metrics", "keys", serviceId],
     queryFn: () => getOperatorMetricKeys(operatorId, serviceId),
     enabled: !!operatorId && !!serviceId,
+  });
+};
+
+export const useOperatorAddOrganizations = (operatorId: string) => {
+  return useQuery({
+    queryKey: ["operators", operatorId, "add-organizations"],
+    queryFn: () => getOperatorAddOrganizations(operatorId),
+    enabled: !!operatorId,
+  });
+};
+
+export const useMutationPreviewAddOrganizations = () => {
+  return useMutation({
+    mutationFn: ({ operatorId, codes }: { operatorId: string; codes: string }) =>
+      previewAddOrganizations(operatorId, codes),
+  });
+};
+
+export const useMutationAddOrganizations = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      operatorId,
+      data,
+    }: {
+      operatorId: string;
+      data: { organizations: string[]; allow_outside_scope: boolean };
+    }) => addOrganizations(operatorId, data),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ["operators", variables.operatorId, "organizations"],
+      });
+    },
   });
 };
 
