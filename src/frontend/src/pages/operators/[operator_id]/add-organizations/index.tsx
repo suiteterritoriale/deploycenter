@@ -15,11 +15,6 @@ import { getGlobalExplorerLayout } from "@/features/layouts/components/GlobalLay
 import { Container } from "@/features/layouts/components/container/Container";
 import { Breadcrumbs } from "@/features/ui/components/breadcrumbs/Breadcrumbs";
 import {
-  addToast,
-  ToasterItem,
-} from "@/features/ui/components/toaster/Toaster";
-import { errorToString } from "@/features/api/APIError";
-import {
   AddOrganizationsEntry,
   AddOrganizationsPreview,
   AddOrganizationsStatus,
@@ -56,6 +51,13 @@ const STATUS_ORDER: AddOrganizationsStatus[] = [
 export default function AddOrganizationsPage() {
   const router = useRouter();
   const operatorId = router.query.operator_id as string;
+  // Keyed by operator: moving to another one starts from scratch, so a preview
+  // (or a pending request) of the first can not be confirmed on the second.
+  return <AddOrganizations key={operatorId} operatorId={operatorId} />;
+}
+
+function AddOrganizations({ operatorId }: { operatorId: string }) {
+  const router = useRouter();
   const { t } = useTranslation();
 
   const [step, setStep] = useState<Step>("input");
@@ -75,13 +77,6 @@ export default function AddOrganizationsPage() {
   } = useOperatorAddOrganizations(operatorId);
   const previewMutation = useMutationPreviewAddOrganizations();
   const addMutation = useMutationAddOrganizations();
-
-  const showError = (error: unknown) =>
-    addToast(
-      <ToasterItem type="error">
-        <span>{errorToString(error)}</span>
-      </ToasterItem>
-    );
 
   const entriesByStatus = useMemo(() => {
     const groups: Record<AddOrganizationsStatus, AddOrganizationsEntry[]> = {
@@ -107,32 +102,36 @@ export default function AddOrganizationsPage() {
     ...(canBypass && allowOutside ? entriesByStatus.outside_scope : []),
   ];
 
-  const onPreview = async () => {
-    try {
-      const data = await previewMutation.mutateAsync({ operatorId, codes });
-      setPreview(data);
-      setAllowOutside(false);
-      setStep("confirm");
-    } catch (error) {
-      showError(error);
-    }
-  };
+  // Errors are shown by the global mutation handler (_app.tsx): the step only
+  // changes on success.
+  const onPreview = () =>
+    previewMutation.mutate(
+      { operatorId, codes },
+      {
+        onSuccess: (data) => {
+          setPreview(data);
+          setAllowOutside(false);
+          setStep("confirm");
+        },
+      }
+    );
 
-  const onConfirm = async () => {
-    try {
-      const data = await addMutation.mutateAsync({
+  const onConfirm = () =>
+    addMutation.mutate(
+      {
         operatorId,
         data: {
           organizations: toAdd.map((entry) => entry.organization!.id),
           allow_outside_scope: canBypass && allowOutside,
         },
-      });
-      setResult(data);
-      setStep("done");
-    } catch (error) {
-      showError(error);
-    }
-  };
+      },
+      {
+        onSuccess: (data) => {
+          setResult(data);
+          setStep("done");
+        },
+      }
+    );
 
   const onRestart = () => {
     setCodes("");
@@ -233,6 +232,8 @@ export default function AddOrganizationsPage() {
           <TextArea
             label={t("add_organizations.codes")}
             labelDescription={t("add_organizations.codes_help")}
+            // The help text is only shown by the classic variant.
+            variant="classic"
             rows={14}
             fullWidth
             value={codes}
@@ -343,7 +344,9 @@ export default function AddOrganizationsPage() {
               disabled={toAdd.length === 0 || addMutation.isPending}
               onClick={onConfirm}
             >
-              {t("add_organizations.confirm", { count: toAdd.length })}
+              {addMutation.isPending
+                ? t("add_organizations.adding")
+                : t("add_organizations.confirm", { count: toAdd.length })}
             </Button>
           </div>
         </div>

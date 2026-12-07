@@ -4,6 +4,7 @@ Two steps: ``preview`` resolves the codes and reports what would happen,
 ``add_organizations`` re-checks every organization and creates the roles.
 """
 
+import logging
 import re
 
 from django.db import transaction
@@ -13,6 +14,8 @@ from core import models
 
 from .operator_scope import OperatorScope
 
+logger = logging.getLogger(__name__)
+
 # INSEE codes only name communes; a SIREN or a SIRET can also name an EPCI or a
 # département.
 INSEE_TYPES = ("commune",)
@@ -21,6 +24,9 @@ SIRET_TYPES = SIREN_TYPES
 
 # Most lines of a list. Above it, the list is certainly a mistake.
 MAX_LINES = 5000
+# Most organizations of a preview, so that whatever it lists can be confirmed in one
+# request. A SIREN can name several organizations: lines are not enough to bound it.
+MAX_ORGANIZATIONS = 5000
 
 STATUS_NEW = "new"
 STATUS_EXISTING = "existing"
@@ -28,8 +34,13 @@ STATUS_OUTSIDE = "outside_scope"
 STATUS_NOT_FOUND = "not_found"
 STATUS_INVALID = "invalid"
 
-_CODE_RE = re.compile(r"[0-9]{5}|[0-9]{9}|[0-9]{14}")
+# INSEE codes of Corsican communes start with 2A or 2B.
+_CODE_RE = re.compile(r"[0-9]{5}|2[AB][0-9]{3}|[0-9]{9}|[0-9]{14}")
 _TRUNCATED_CODE_RE = re.compile(r"[0-9]{4}|[0-9]{8}|[0-9]{13}")
+
+
+class TooManyOrganizations(Exception):
+    """The codes name more organizations than one confirmation can take."""
 
 
 class OutsideScopeError(Exception):
@@ -42,7 +53,7 @@ class OutsideScopeError(Exception):
 
 def _clean_code(line):
     """The code on a line, or None when it is not an INSEE code, SIREN or SIRET."""
-    code = re.sub(r"[\s-]", "", line)
+    code = re.sub(r"[\s-]", "", line).upper()
     # A spreadsheet drops the leading zero of a code ("1001" for "01001").
     if _TRUNCATED_CODE_RE.fullmatch(code):
         code = "0" + code
@@ -103,6 +114,8 @@ def preview(operator, raw_text):
         if insees or sirens or sirets
         else []
     )
+    if len(found) > MAX_ORGANIZATIONS:
+        raise TooManyOrganizations
     # Organizations by code, one dict per code length.
     by_code = {5: {}, 9: {}, 14: {}}
     for organization in found:
@@ -169,16 +182,36 @@ def add_organizations(operator, organizations, allow_outside_scope=False):
         organization for organization in to_add if not scope.contains(organization)
     ]
     if outside and not allow_outside_scope:
+        logger.warning(
+            "Organizations import refused: operator=%s, outside_scope=%d",
+            operator.id,
+            len(outside),
+        )
         raise OutsideScopeError(outside)
 
-    with transaction.atomic():
-        models.OperatorOrganizationRole.objects.bulk_create(
-            [
-                models.OperatorOrganizationRole(
-                    operator=operator, organization=organization, role="admin"
-                )
-                for organization in to_add
-            ],
-            ignore_conflicts=True,
+    roles = [
+        models.OperatorOrganizationRole(
+            operator=operator, organization=organization, role="admin"
         )
-    return len(to_add), len(organizations) - len(to_add)
+        for organization in to_add
+    ]
+    with transaction.atomic():
+        # A role created meanwhile by another request is skipped, not an error.
+        models.OperatorOrganizationRole.objects.bulk_create(
+            roles, ignore_conflicts=True
+        )
+        # The ids are set before the insert: the ones found are the roles inserted
+        # here, not the ones that were already there.
+        created = models.OperatorOrganizationRole.objects.filter(
+            pk__in=[role.pk for role in roles]
+        ).count()
+
+    logger.info(
+        "Organizations imported: operator=%s, created=%d, already_existing=%d, "
+        "outside_scope=%d",
+        operator.id,
+        created,
+        len(organizations) - created,
+        len(outside),
+    )
+    return created, len(organizations) - created

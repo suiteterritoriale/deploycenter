@@ -51,7 +51,7 @@ class AddOrganizationsSerializer(serializers.Serializer):
     organizations = serializers.ListField(
         child=serializers.UUIDField(),
         allow_empty=False,
-        max_length=organization_import.MAX_LINES,
+        max_length=organization_import.MAX_ORGANIZATIONS,
     )
     allow_outside_scope = serializers.BooleanField(default=False)
 
@@ -178,11 +178,23 @@ class OperatorAddOrganizationsPreviewView(OperatorAddOrganizationsBaseView):
         operator = self.get_operator(operator_id)
         serializer = PreviewSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        try:
+            result = organization_import.preview(
+                operator, serializer.validated_data["codes"]
+            )
+        except organization_import.TooManyOrganizations:
+            return Response(
+                {
+                    "detail": (
+                        "The codes name more than "
+                        f"{organization_import.MAX_ORGANIZATIONS} organizations."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         return Response(
             {
-                **organization_import.preview(
-                    operator, serializer.validated_data["codes"]
-                ),
+                **result,
                 # Outside organizations are a warning for those who can bypass the
                 # scope, a refusal for the others.
                 "can_bypass_scope": request.user.is_superuser,
