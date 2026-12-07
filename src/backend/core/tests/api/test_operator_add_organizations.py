@@ -567,7 +567,23 @@ def test_preview_restores_the_leading_zero_a_spreadsheet_drops(
     assert _statuses(response) == {(code, "new")}
 
 
-@pytest.mark.parametrize("typed", ["123", "1234567", "12345678901", "123456789012345"])
+@pytest.mark.parametrize("typed", ["2a004", "2A 004", "2B-004"])
+def test_preview_corsican_insee_codes(client, typed):
+    """Corsican communes have an INSEE code starting with 2A or 2B, in any case."""
+    operator = factories.OperatorFactory(config={"departements": ["2A", "2B"]})
+    code = typed.replace(" ", "").replace("-", "").upper()
+    factories.OrganizationFactory(
+        type="commune", code_insee=code, departement_code_insee=code[:2]
+    )
+
+    response = client.post(_preview_url(operator), {"codes": typed})
+
+    assert _statuses(response) == {(code, "new")}
+
+
+@pytest.mark.parametrize(
+    "typed", ["123", "1234567", "12345678901", "123456789012345", "2C004", "12345678A"]
+)
 def test_preview_other_lengths_are_invalid(client, operator, typed):
     """Only 5, 9 and 14 digits (one less, for a lost zero) are codes."""
     response = client.post(_preview_url(operator), {"codes": typed})
@@ -593,9 +609,72 @@ def test_preview_refuses_too_many_lines(client, operator):
     )
 
 
+def test_preview_refuses_codes_naming_too_many_organizations(client, operator):
+    """What the preview lists has to fit in one confirmation."""
+    for insee in ("01001", "01002"):
+        factories.OrganizationFactory(
+            type="commune", code_insee=insee, departement_code_insee="01"
+        )
+
+    with mock.patch.object(organization_import, "MAX_ORGANIZATIONS", 2):
+        assert (
+            client.post(_preview_url(operator), {"codes": "01001\n01002"}).status_code
+            == 200
+        )
+    with mock.patch.object(organization_import, "MAX_ORGANIZATIONS", 1):
+        response = client.post(_preview_url(operator), {"codes": "01001\n01002"})
+
+    assert response.status_code == 400
+    assert "more than 1 organizations" in response.json()["detail"]
+
+
+def test_add_organizations_counts_only_the_roles_it_inserted(operator):
+    """A role created by another request in the meantime is not counted as created."""
+    organization = factories.OrganizationFactory(departement_code_insee="01")
+    manager = models.OperatorOrganizationRole.objects
+    real_bulk_create = manager.bulk_create
+
+    def concurrent_request(roles, **kwargs):
+        factories.OperatorOrganizationRoleFactory(
+            operator=operator, organization=organization
+        )
+        return real_bulk_create(roles, **kwargs)
+
+    with mock.patch.object(manager, "bulk_create", side_effect=concurrent_request):
+        result = organization_import.add_organizations(operator, [organization])
+
+    assert result == (0, 1)
+    assert models.OperatorOrganizationRole.objects.count() == 1
+
+
+def test_add_organizations_is_logged_without_the_payload(operator, caplog):
+    """Counts and ids are logged, not the names of the organizations."""
+    inside = factories.OrganizationFactory(departement_code_insee="01", name="Secret")
+    outside = factories.OrganizationFactory(departement_code_insee="75", name="Hidden")
+
+    with caplog.at_level("INFO", logger="core.services.organization_import"):
+        with pytest.raises(organization_import.OutsideScopeError):
+            organization_import.add_organizations(operator, [inside, outside])
+        organization_import.add_organizations(operator, [inside])
+
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+        (
+            "WARNING",
+            f"Organizations import refused: operator={operator.id}, outside_scope=1",
+        ),
+        (
+            "INFO",
+            f"Organizations imported: operator={operator.id}, created=1, "
+            "already_existing=0, outside_scope=0",
+        ),
+    ]
+
+
 def test_confirm_refuses_too_many_organizations(client, operator):
     """The confirmation is bounded as the preview is."""
-    ids = ["00000000-0000-0000-0000-000000000000"] * (organization_import.MAX_LINES + 1)
+    ids = ["00000000-0000-0000-0000-000000000000"] * (
+        organization_import.MAX_ORGANIZATIONS + 1
+    )
 
     response = client.post(_url(operator), {"organizations": ids}, format="json")
 

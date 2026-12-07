@@ -24,10 +24,11 @@
         "none": "aucun",
         "scope_error": "Le périmètre de l'opérateur n'a pas pu être chargé. Rechargez la page.",
         "codes": "Codes INSEE, SIREN et SIRET",
-        "codes_help": "Un code par ligne : code INSEE (5 chiffres, communes), SIREN (9 chiffres) ou SIRET (14 chiffres). Un SIREN ou un SIRET peut désigner une commune, un EPCI ou un département.",
+        "codes_help": "Un code par ligne : code INSEE (5 caractères, communes, par exemple 01001 ou 2A004), SIREN (9 chiffres) ou SIRET (14 chiffres). Un SIREN ou un SIRET peut désigner une commune, un EPCI ou un département.",
         "check": "Vérifier la liste",
         "checking": "Vérification…",
         "edit": "Modifier la liste",
+        "adding": "Ajout en cours…",
         "confirm_one": "Ajouter {{count}} adhérent",
         "confirm_other": "Ajouter {{count}} adhérents",
         "summary": {
