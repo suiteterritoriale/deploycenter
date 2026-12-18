@@ -435,38 +435,32 @@ PROCONNECT_DOMAIN_BUCKETS = (
 # Provenances feeding the routable set, low → high priority. A domain carrying
 # several keeps the highest one.
 # "live" is not a bucket: it is what the org's active subscriptions send today.
-# Not to be confused with the allowlist's "routed" source (ALLOWLIST_SOURCES),
-# which is api-partenaires' label and also covers manual domains that are not live.
 ROUTABLE_PROVENANCES = ("live", "candidates", "manual", "dpnt")
 
-# Source of each allowed domain in the file api-partenaires reads. These are
-# THEIR labels, not ours: their schema (src/allowlist/index.ts in
-# proconnect-gouv/api-partenaires) accepts exactly these three, and a single row
-# with any other source fails their whole file.
+# Source of each allowed domain in the generated allowlist:
+#   "live"       an active subscription sends it today
+#   "dila"       not live, declared on service-public.gouv.fr (``dpnt``); needs a
+#                valid fiche
+#   "manual"     not live, added by a superuser (``manual``), usually after an
+#                operator's request; the only way in for a type=other org (no
+#                fiche, never in DILA)
+#   "candidate"  everything else (``candidates``)
+# The first that applies wins, in that order.
 #
-#   "dila"       declared on service-public.gouv.fr (``dpnt``). Fiche required;
-#                their CI checks the domain against DILA.
-#   "candidate"  generated from the collectivité's name (``candidates``). Fiche
-#                required; their CI checks the name.
-#   "routed"     no fiche required and nothing checked: their CI reports it as
-#                "manual exception, not attested by DILA". We write it for:
-#                - a live domain (an active subscription sends it today);
-#                - a domain a superuser added (``manual``), even if NOT live yet.
-#
-# The second case is why "routed" in this file does NOT mean "live". Upstream
-# had a "manual" source and renamed it to "routed" (their #80), so their
-# "routed" is the human-vouched exception. It is also the only way in for a
-# type=other organization: it has no fiche and is never in DILA, so neither
-# "dila" nor "candidate" can carry its domains. To know what is live, read the
-# subscriptions (routed_domains), never this field.
-#
-# Precedence: live, then dila, then manual, then candidate.
+# api-partenaires' schema knows "dila", "candidate" and "routed" only, and one
+# unknown source fails their whole file. Their "routed" is the human-vouched
+# exception (no fiche, no DILA check; it was "manual" before their #80), so
+# scripts/proconnect_allowlist_pr.sh rewrites both "live" and "manual" to
+# "routed" when it builds their PR. This file keeps the two apart so the review
+# scripts can tell what is actually live.
+ALLOWLIST_SOURCE_LIVE = "live"
 ALLOWLIST_SOURCE_DILA = "dila"
-ALLOWLIST_SOURCE_ROUTED = "routed"
+ALLOWLIST_SOURCE_MANUAL = "manual"
 ALLOWLIST_SOURCE_CANDIDATE = "candidate"
 ALLOWLIST_SOURCES = (
+    ALLOWLIST_SOURCE_LIVE,
     ALLOWLIST_SOURCE_DILA,
-    ALLOWLIST_SOURCE_ROUTED,
+    ALLOWLIST_SOURCE_MANUAL,
     ALLOWLIST_SOURCE_CANDIDATE,
 )
 
@@ -1624,20 +1618,18 @@ def iter_proconnect_allowlist():
                 has_fiche = fiche_is_valid[owner.fiche_url] = valid_fiche_url(
                     owner.fiche_url
                 )
-            # A live domain is "routed" even when DILA declares it: api-partenaires
+            # A live domain is "live" even when DILA declares it: api-partenaires
             # checks every "dila" row against DILA and refuses the ones that fail
-            # (shared domain, name not carried...), while "routed" is accepted as is.
+            # (shared domain, name not carried...), while their "routed" (what
+            # "live" becomes in the PR) is accepted as is.
             # A DILA domain without a usable fiche cannot be "dila" for
             # api-partenaires: it falls through to the next source.
             if domain in live:
-                source = ALLOWLIST_SOURCE_ROUTED
+                source = ALLOWLIST_SOURCE_LIVE
             elif owner.provenance == "dpnt" and has_fiche:
                 source = ALLOWLIST_SOURCE_DILA
             elif owner.provenance == "manual":
-                # Not live, yet written "routed" on purpose: api-partenaires has
-                # no "manual" source, and "routed" is their manual exception.
-                # See ALLOWLIST_SOURCES for why this is not a mislabel.
-                source = ALLOWLIST_SOURCE_ROUTED
+                source = ALLOWLIST_SOURCE_MANUAL
             else:
                 source = ALLOWLIST_SOURCE_CANDIDATE
             # Every row carries its fiche when the organization is one that has

@@ -21,7 +21,7 @@ superuser's domains are well-formed and claimed by no other active subscription 
 it does **not** check them against `routable_domains()`. A domain an active
 subscription routes also counts as its own provenance (`live`), so one put there
 by mistake becomes routable, is
-published in the generated allowlist as a `source: routed` row (it is live), and matches on both
+published in the generated allowlist as a `source: live` row, and matches on both
 sides of `proconnect_detect_drift`. Nothing downstream will flag it.
 
 ## The buckets
@@ -61,8 +61,7 @@ One function, `domain_provenances()`, decides what may be routed, and everything
 else reads it — the allowlist build, the API payload, the modal:
 
 - routable = `live` (what active subscriptions send today) ∪ `candidates` ∪
-  `manual` ∪ `dpnt`. `live` is computed, not a bucket, and is not the
-  allowlist's `routed` source (see below);
+  `manual` ∪ `dpnt`. `live` is computed, not a bucket;
 - a discard hides a candidate or a manual domain;
 - a discard never hides a DILA domain — service-public.gouv.fr is authoritative;
 - a discard never hides a live one either — dropping a domain the provider is
@@ -87,9 +86,9 @@ never restates the rule:
 ## Two allowlists, and why a domain can be routable but not routed yet
 
 - The **generated** allowlist is ours: `GET /api/v1.0/proconnect/oidc_providers.yaml`
-  renders every provider's routable domains as the YAML api-partenaires reads
-  (`allowed_attached_email_domains`, one entry per uid). It is a superset of
-  everything we may ever push.
+  renders every provider's routable domains in the shape of the YAML
+  api-partenaires reads (`allowed_attached_email_domains`, one entry per uid),
+  with our own sources. It is a superset of everything we may ever push.
 
   Each domain is a mapping, not a bare string, with a `source`:
 
@@ -105,29 +104,20 @@ never restates the rule:
   - domain: c.fr
     fiche: https://lannuaire.service-public.gouv.fr/bretagne/morbihan/<uuid>
     siret: "21560123400033"
-    source: routed
+    source: live
   ```
 
-  - `routed`: a human vouches for the domain. Either it is already live (an active
-    subscription sends it today, checked against the subscriptions, not the
-    buckets: a live domain that also sits in `dpnt`, `candidates` or `manual` is
-    `routed`), or it is not live, not a usable `dila` row, and a superuser added
-    it (the `manual` bucket, usually after an operator's request). api-partenaires
-    checks every `dila` row against DILA and refuses the ones that fail, but accepts
-    a `routed` row as is (with a warning), so a live domain must never depend on
-    that check. It is also the only way in for a `type=other` organization, which
-    has no fiche and is never in DILA.
-
-    So in this file `routed` does **not** mean live. The label is api-partenaires':
-    they had a `manual` source and renamed it `routed` in their #80, and their
-    schema has no other source without a fiche. A `manual` row from us would fail
-    their whole file. What is live comes from the subscriptions, never from this
-    field (nothing in Deploy Center reads `source` back).
+  - `live`: the domain is already live, an active subscription sends it today.
+    This is checked against the live subscriptions, not the buckets: a live domain
+    that also sits in `dpnt`, `candidates` or `manual` is `live`.
   - `dila`: not live, in the `dpnt` bucket (declared on service-public.gouv.fr). A
     `dila` row must have a `fiche`.
+  - `manual`: not live, added by a superuser (the `manual` bucket, usually after
+    an operator's request). It is the only way in for a `type=other`
+    organization, which has no fiche and is never in DILA.
   - `candidate`: not live, generated from the collectivité's name (the
     `candidates` bucket). A `dpnt` domain whose organization has no valid fiche
-    ends up here too, or in `routed` if it is live.
+    ends up here too, or in `live` if it is live.
 
   The first that applies wins: live, `dila`, `manual`, `candidate`.
 
@@ -149,11 +139,17 @@ never restates the rule:
     like a fiche (`https://lannuaire.service-public.gouv.fr/.../<uuid>`).
 
   Their schema (`src/allowlist/index.ts` in api-partenaires) knows `candidate` and
-  `dila`, both with a required `fiche`, and `routed`, with an optional one (their
-  `manual` was renamed to `routed` in #80). A single row outside it fails their
-  whole file. The renderer refuses to write an
-  unknown source, a `dila` row without a valid fiche, or a fiche or SIRET with an
-  invalid shape: this file gates authentication, and these values are imported data.
+  `dila`, both with a required `fiche`, and `routed`, with an optional one: the
+  human-vouched exception, which their CI accepts as is (with a warning) where it
+  checks every `dila` row against DILA. Their `manual` was renamed to `routed` in
+  their #80. A single row outside the schema fails their whole file, so this file
+  is not theirs as is: `scripts/proconnect_allowlist_pr.sh` rewrites `live` and
+  `manual` to `routed` when it builds the PR, and checks the result against their
+  schema. Keeping the two apart here is what lets the review scripts tell a live
+  domain from one a superuser added. The renderer refuses to write an
+  unknown source (including `routed`), a `dila` row without a valid fiche, or a
+  fiche or SIRET with an invalid shape: this file gates authentication, and these
+  values are imported data.
 
   Always gated: `Authorization: Bearer <PROCONNECT_ALLOWLIST_VIEW_API_KEY>`, and
   an unset key closes the route rather than opening it — same rule as every other
@@ -264,9 +260,11 @@ collectivité" test to the website domain as well as the email one.
 
 Until then, `scripts/proconnect_allowlist_pr.sh` builds the PR: it downloads our
 allowlist, runs the review script against upstream's file, drops `not_allowed` and
-`to_be_validated` with `scripts/filter_proconnect_allowlist.py` (deployed and
-`source: routed` rows stay, with the exceptions in its docstring) and opens the PR from a fork. `--dry-run` stops before committing,
-`--list-dropped` only prints the domains of the dropped categories.
+`to_be_validated` with `scripts/filter_proconnect_allowlist.py` (deployed, `live`
+and `manual` rows stay, with the exceptions in its docstring), renames `live` and
+`manual` to api-partenaires' `routed`, checks the result against their schema and
+opens the PR from a fork. `--dry-run` stops before committing, `--list-dropped`
+only prints the domains of the dropped categories.
 
 ## Pushing
 
