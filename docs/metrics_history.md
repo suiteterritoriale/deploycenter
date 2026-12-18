@@ -16,7 +16,15 @@ The history copies `Metric`, so it is only as good as the scrapes that fill it:
   the service's `usage_metrics_endpoint` is requested once per organization with
   an active subscription (`account_type=organization`, `account_id_key=siret`),
   one second apart. A failing organization is skipped and keeps its stored
-  value. Drive should get a bulk endpoint to replace this loop.
+  value. After `MAX_CONSECUTIVE_FAILURES` failures in a row showing the service
+  is unavailable (connection error, timeout, 5xx, 429 or invalid JSON), the
+  remaining organizations are skipped too. A 4xx or an invalid item is about one
+  organization and does not count. Drive should get a bulk endpoint to replace
+  this loop.
+
+Both scrapes retry a request `RETRY_ATTEMPTS` times on a connection error, a
+timeout, a 429 or a 5xx, waiting 0, 10 then 20 seconds. `Retry-After` is
+ignored so a service cannot hold the job. On-demand fetches are not retried.
 
 Values stored by on-demand `POST /entitlements` calls are fresher than the
 scrape, but they only exist for the organizations that were queried.
@@ -52,6 +60,12 @@ that day (failed scrape, organization dropped from the feed), the last known
 value is recorded with `is_carried=True`. Days missed since the last run are
 filled the same way. Past that window, the pair starts over: it has most likely
 been unsubscribed meanwhile.
+
+A value recorded although it was last measured more than `STALE_ALERT_DAYS`
+days before is logged as an error (so in Sentry), once per service and run,
+with the SIRETs of the first `STALE_LOGGED_ORGANIZATIONS` organizations. It was
+last measured on the day of its `Metric`, or on the last day recorded without
+`is_carried`, whichever is later.
 
 The days filled in belong to the operator of the last row recorded, and are
 billed at its price. When the subscription was transferred meanwhile, the date

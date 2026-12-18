@@ -20,6 +20,7 @@ from ..models import (
     MetricHistory,
     Operator,
     OperatorServiceConfig,
+    Organization,
     Service,
     ServiceSubscription,
 )
@@ -42,6 +43,11 @@ DAYS_PER_YEAR = Decimal("365.25")
 # recorded day is further back than this has most likely been unsubscribed in
 # between, and starts over instead of being billed for the gap.
 MAX_CARRIED_GAP_DAYS = 7
+
+# A value recorded for a day although it was last measured more days before
+# is logged as an error, so a service that stopped answering gets noticed.
+STALE_ALERT_DAYS = 2
+STALE_LOGGED_ORGANIZATIONS = 20
 
 
 @shared_task
@@ -209,8 +215,64 @@ def record_service_metric_history(
         update_fields=["value", "is_carried", "fee", "operator"],
         unique_fields=["date", "service", "organization", "key"],
     )
+    stale = _stale_values(service, keys, day, rows, current)
+    if stale:
+        sirets = Organization.objects.filter(
+            id__in={organization_id for organization_id, _ in stale}
+        ).values_list("siret", flat=True)
+        logger.error(
+            "Metric history of service %s: %d values not measured for more than "
+            "%d days, organizations %s",
+            service,
+            len(stale),
+            STALE_ALERT_DAYS,
+            # Truncated: when a service is down, every organization is stale.
+            ", ".join(
+                sorted(siret or "?" for siret in sirets)[:STALE_LOGGED_ORGANIZATIONS]
+            ),
+        )
     return {
         "service": str(service),
         "rows": len(rows),
         "carried": sum(row.is_carried for row in rows),
+        "stale": len(stale),
     }
+
+
+def _stale_values(
+    service: Service,
+    keys: list[str],
+    day: datetime.date,
+    rows: list[MetricHistory],
+    current: dict,
+) -> list:
+    """
+    Return the (organization_id, key) whose value recorded for `day` was last
+    measured more than STALE_ALERT_DAYS days before.
+
+    The measurement date is the one of the value in Metric, or the last day
+    recorded with a value that was not carried, whichever is later.
+    """
+    carried = {
+        (row.organization_id, row.key)
+        for row in rows
+        if row.date == day and row.is_carried
+    }
+    if not carried:
+        return []
+    since = day - datetime.timedelta(days=STALE_ALERT_DAYS)
+    recent = set(
+        MetricHistory.objects.filter(
+            service=service,
+            key__in=keys,
+            organization_id__in={organization_id for organization_id, _ in carried},
+            is_carried=False,
+            date__gte=since,
+            date__lt=day,
+        ).values_list("organization_id", "key")
+    )
+    return [
+        pair
+        for pair in carried
+        if pair not in recent and not (pair in current and current[pair][1] >= since)
+    ]

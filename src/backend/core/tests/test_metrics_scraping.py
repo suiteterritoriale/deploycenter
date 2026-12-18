@@ -12,10 +12,13 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 import requests
+import responses
 
 from core import factories, models
 from core.tasks.metrics import (
+    RETRY_ATTEMPTS,
     fetch_metrics_from_service,
+    fetch_usage_metrics_from_service,
     scrape_service_metrics,
     store_service_metrics,
 )
@@ -490,3 +493,59 @@ def test_scrape_service_metrics_skips_sweep_on_fetch_failure(test_organizations)
     assert models.Metric.objects.filter(
         service=service, organization=existing_org
     ).exists()
+
+
+@pytest.mark.django_db
+@responses.activate
+def test_scrape_service_metrics_retries_a_transient_error():
+    """A page answering 502 once is requested again, and the scrape succeeds."""
+    organization = factories.OrganizationFactory(siret="11111111111111")
+    service = factories.ServiceFactory(
+        config={"metrics_endpoint": "https://messages.example.test/metrics/"}
+    )
+    responses.get("https://messages.example.test/metrics/", status=502)
+    responses.get(
+        "https://messages.example.test/metrics/",
+        json={
+            "count": 1,
+            "results": [{"siret": "11111111111111", "metrics": {"tu": 3}}],
+        },
+    )
+
+    result = scrape_service_metrics(service.id)
+
+    assert result["status"] == "success"
+    assert len(responses.calls) == 2
+    assert models.Metric.objects.get(organization=organization).value == 3
+
+
+@pytest.mark.django_db
+@responses.activate
+def test_scrape_service_metrics_retries_a_csv_transient_error():
+    """The CSV file is retried too."""
+    service = factories.ServiceFactory(
+        config={
+            "metrics_csv": "https://messages.example.test/metrics.csv",
+            "metrics_csv_mapping": {"siret": "siret", "metrics": {"tu": "tu"}},
+        }
+    )
+    responses.get("https://messages.example.test/metrics.csv", status=503)
+
+    scrape_service_metrics(service.id)
+
+    assert len(responses.calls) == 1 + RETRY_ATTEMPTS
+
+
+@pytest.mark.django_db
+@responses.activate
+def test_on_demand_usage_fetch_is_not_retried():
+    """The entitlements API fetches during a request and must answer quickly."""
+    service = factories.ServiceFactory(
+        config={"usage_metrics_endpoint": "https://drive.example.test/usage/"}
+    )
+    responses.get("https://drive.example.test/usage/", status=503)
+
+    with pytest.raises(requests.HTTPError):
+        fetch_usage_metrics_from_service(service)
+
+    assert len(responses.calls) == 1

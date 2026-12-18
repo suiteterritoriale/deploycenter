@@ -10,6 +10,7 @@ import pytest
 from core import factories, models
 from core.tasks.history import (
     MAX_CARRIED_GAP_DAYS,
+    STALE_ALERT_DAYS,
     record_metric_history,
     record_service_metric_history,
 )
@@ -188,6 +189,68 @@ def test_missing_metric_carries_the_previous_day():
         (organization.id, yesterday): (Decimal(700), False),
         (organization.id, TODAY): (Decimal(700), True),
     }
+
+
+def test_value_not_measured_for_days_is_reported(caplog):
+    """An error names the organizations whose value is too old."""
+    service = factories.ServiceFactory()
+    organization = _subscribed(service)
+    _metric(
+        service,
+        organization,
+        900,
+        on=TODAY - datetime.timedelta(days=STALE_ALERT_DAYS + 1),
+    )
+
+    result = record_service_metric_history(service, KEYS, TODAY)
+
+    assert result["stale"] == 1
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert len(errors) == 1
+    assert organization.siret in errors[0].getMessage()
+
+
+def test_value_measured_recently_is_not_reported(caplog):
+    """A value carried for a few days only is not an error."""
+    service = factories.ServiceFactory()
+    organization = _subscribed(service)
+    _metric(
+        service, organization, 900, on=TODAY - datetime.timedelta(days=STALE_ALERT_DAYS)
+    )
+
+    result = record_service_metric_history(service, KEYS, TODAY)
+
+    assert result["carried"] == 1
+    assert result["stale"] == 0
+    assert not [r for r in caplog.records if r.levelname == "ERROR"]
+
+
+@pytest.mark.parametrize(
+    "days_ago, stale", [(STALE_ALERT_DAYS, 0), (STALE_ALERT_DAYS + 1, 1)]
+)
+def test_without_metric_the_last_measured_day_is_the_last_one_not_carried(
+    days_ago, stale
+):
+    """Carried rows in between do not count as measurements."""
+    service = factories.ServiceFactory()
+    operator = factories.OperatorFactory()
+    organization = _subscribed(service, operator)
+    _history(
+        service, organization, TODAY - datetime.timedelta(days=days_ago), 700, operator
+    )
+    for offset in range(1, days_ago):
+        _history(
+            service,
+            organization,
+            TODAY - datetime.timedelta(days=offset),
+            700,
+            operator,
+            is_carried=True,
+        )
+
+    result = record_service_metric_history(service, KEYS, TODAY)
+
+    assert result["stale"] == stale
 
 
 def test_days_missed_since_the_last_run_are_filled():

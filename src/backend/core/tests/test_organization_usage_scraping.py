@@ -6,6 +6,7 @@ from responses import matchers
 
 from core import factories, models
 from core.tasks.metrics import (
+    RETRY_ATTEMPTS,
     scrape_all_organization_usage_metrics,
     scrape_organization_usage_metrics,
 )
@@ -236,3 +237,99 @@ def test_task_only_scrapes_the_services_that_opted_in():
 
     assert [row["service"] for row in result["service_results"]] == [str(opted_in)]
     assert len(responses.calls) == 1
+
+
+@responses.activate
+def test_a_transient_error_is_retried():
+    """A 503 followed by an answer stores the answer."""
+    service = _service()
+    organization = _subscribe(service, "11111111111111")
+    _mock_organization("11111111111111", status=503)
+    _mock_organization("11111111111111", 1000)
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert len(responses.calls) == 2
+    assert result["failed"] == 0
+    assert models.Metric.objects.get(organization=organization).value == 1000
+
+
+@responses.activate
+def test_retries_are_bounded():
+    """An organization still failing after the retries is counted as failed."""
+    service = _service()
+    _subscribe(service, "11111111111111")
+    _mock_organization("11111111111111", status=500)
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert len(responses.calls) == 1 + RETRY_ATTEMPTS
+    assert result["failed"] == 1
+
+
+@responses.activate
+def test_a_client_error_is_not_retried():
+    """A 4xx is about the request, retrying it would not help."""
+    service = _service()
+    _subscribe(service, "11111111111111")
+    _mock_organization("11111111111111", status=404)
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert len(responses.calls) == 1
+    assert result["failed"] == 1
+
+
+@responses.activate
+def test_stops_requesting_a_service_failing_in_a_row(monkeypatch):
+    """The organizations after too many failures in a row are skipped."""
+    monkeypatch.setattr("core.tasks.metrics.MAX_CONSECUTIVE_FAILURES", 2)
+    service = _service()
+    for siret in ("11111111111111", "22222222222222", "33333333333333"):
+        _subscribe(service, siret)
+        _mock_organization(siret, status=503)
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert len(responses.calls) == 2 * (1 + RETRY_ATTEMPTS)
+    assert result["status"] == "error"
+    assert result["failed"] == 2
+    assert result["skipped"] == 1
+
+
+@responses.activate
+def test_a_success_resets_the_failures_in_a_row(monkeypatch):
+    """Failures separated by an answer do not stop the scrape."""
+    monkeypatch.setattr("core.tasks.metrics.MAX_CONSECUTIVE_FAILURES", 2)
+    service = _service()
+    for siret, status in (
+        ("11111111111111", 503),
+        ("22222222222222", 200),
+        ("33333333333333", 503),
+        ("44444444444444", 200),
+    ):
+        _subscribe(service, siret)
+        _mock_organization(siret, 1000, status=status)
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert result["status"] == "success"
+    assert result["failed"] == 2
+    assert result["skipped"] == 0
+
+
+@responses.activate
+@pytest.mark.parametrize("status", [400, 404])
+def test_failures_about_one_organization_do_not_stop_the_scrape(monkeypatch, status):
+    """A 4xx shows the service is answering: the others are still requested."""
+    monkeypatch.setattr("core.tasks.metrics.MAX_CONSECUTIVE_FAILURES", 2)
+    service = _service()
+    for siret in ("11111111111111", "22222222222222", "33333333333333"):
+        _subscribe(service, siret)
+        _mock_organization(siret, status=status)
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert len(responses.calls) == 3
+    assert result["failed"] == 3
+    assert result["skipped"] == 0

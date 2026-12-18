@@ -17,14 +17,29 @@ from django.utils import timezone
 
 import requests
 from celery import shared_task
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from ..models import Account, Metric, Organization, Service, ServiceSubscription
 
 logger = logging.getLogger(__name__)
 
+REQUEST_TIMEOUT_SECONDS = 30
+
+# Retries of the requests made by the scheduled scrapes, on connection errors,
+# timeouts and these statuses. The waits are 0, then 10 and 20 seconds.
+# Retry-After is ignored so a service cannot hold the job for hours.
+RETRY_ATTEMPTS = 3
+RETRY_BACKOFF_SECONDS = 5
+RETRY_STATUSES = (429, 500, 502, 503, 504)
+
 # Pause between two organizations requested one by one, like the pause between
 # two pages.
 ORGANIZATION_PAUSE_SECONDS = 1
+
+# Failures in a row, after retries, after which the remaining organizations of
+# a service are not requested: the service is most likely down.
+MAX_CONSECUTIVE_FAILURES = 5
 
 # Metric.value holds 20 digits, 6 of them decimals.
 METRIC_VALUE_LIMIT = Decimal(10) ** 14
@@ -114,7 +129,7 @@ def scrape_service_metrics(service_id: int):
         service = Service.objects.get(id=service_id)
         logger.info("Scraping metrics for service: %s", service)
 
-        metrics_data = fetch_metrics_from_service(service)
+        metrics_data = fetch_metrics_from_service(service, retry=True)
 
         if metrics_data:
             metrics_stored = store_service_metrics(
@@ -218,7 +233,8 @@ def scrape_organization_usage_metrics(service: Service) -> Dict[str, Any]:
 
     A failing organization is logged and skipped, it does not stop the others:
     its stored value stays as it was, and the history carries it over. Nothing
-    is swept here.
+    is swept here. After MAX_CONSECUTIVE_FAILURES failures in a row showing the
+    service is unavailable, the remaining organizations are skipped the same way.
     """
     if not (service.config or {}).get("usage_metrics_endpoint"):
         logger.error("No usage metrics endpoint configured for service %s", service)
@@ -229,13 +245,26 @@ def scrape_organization_usage_metrics(service: Service) -> Dict[str, Any]:
         .exclude(organization__siret__isnull=True)
         .exclude(organization__siret="")
         .values_list("organization__siret", flat=True)
+        .order_by("organization__siret")
         .distinct()
     )
 
     items: List[Dict[str, Any]] = []
     failed = 0
+    consecutive_failures = 0
+    skipped = 0
     stored = 0
     for index, siret in enumerate(sirets):
+        if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+            skipped = len(sirets) - index
+            logger.error(
+                "Service %s unavailable after %d failures in a row, "
+                "%d organizations not requested",
+                service,
+                consecutive_failures,
+                skipped,
+            )
+            break
         if index:
             time.sleep(ORGANIZATION_PAUSE_SECONDS)
         try:
@@ -246,13 +275,16 @@ def scrape_organization_usage_metrics(service: Service) -> Dict[str, Any]:
                     "account_id_key": "siret",
                     "account_id_value": siret,
                 },
+                retry=True,
             )
             # Checked before joining the batch: one bad item would make the
             # whole batch fail to store.
             _check_items(fetched)
             items.extend(fetched)
+            consecutive_failures = 0
         except (requests.RequestException, ValueError, KeyError) as e:
             failed += 1
+            consecutive_failures = consecutive_failures + 1 if _is_unavailable(e) else 0
             logger.error(
                 "Error fetching usage metrics of organization %s for service %s: %s",
                 siret,
@@ -266,22 +298,55 @@ def scrape_organization_usage_metrics(service: Service) -> Dict[str, Any]:
         stored += store_service_metrics(service, items)
 
     logger.info(
-        "Organization usage metrics for service %s: %d organizations, %d failed",
+        "Organization usage metrics for service %s: %d organizations, "
+        "%d failed, %d skipped",
         service,
         len(sirets),
         failed,
+        skipped,
     )
     return {
         "service": str(service),
-        "status": "success",
+        "status": "error" if skipped else "success",
         "organizations": len(sirets),
         "failed": failed,
+        "skipped": skipped,
         "metrics_stored": stored,
     }
 
 
+def _is_unavailable(error: Exception) -> bool:
+    """Whether a failed request shows the service is unavailable, rather than
+    unable to answer for one organization (a 4xx or an invalid item)."""
+    if isinstance(error, requests.HTTPError):
+        status = error.response.status_code if error.response is not None else None
+        return status is None or status >= 500 or status == 429
+    return isinstance(error, requests.RequestException)
+
+
+def _get(url: str, headers: Dict[str, str], retry: bool) -> requests.Response:
+    """GET a metrics URL, retrying transient errors when `retry` is set."""
+    if not retry:
+        return requests.get(url, headers=headers, timeout=REQUEST_TIMEOUT_SECONDS)
+    adapter = HTTPAdapter(
+        max_retries=Retry(
+            total=RETRY_ATTEMPTS,
+            status_forcelist=RETRY_STATUSES,
+            allowed_methods={"GET"},
+            backoff_factor=RETRY_BACKOFF_SECONDS,
+            respect_retry_after_header=False,
+            # The last response is returned, for raise_for_status to report.
+            raise_on_status=False,
+        )
+    )
+    with requests.Session() as session:
+        session.mount("http://", adapter)
+        session.mount("https://", adapter)
+        return session.get(url, headers=headers, timeout=REQUEST_TIMEOUT_SECONDS)
+
+
 def fetch_usage_metrics_from_service(
-    service: Service, filters: Dict[str, Any] = None
+    service: Service, filters: Dict[str, Any] = None, retry: bool = False
 ) -> List[Dict[str, Any]]:
     """
     Fetch usage metrics from a service's usage metrics endpoint.
@@ -289,6 +354,7 @@ def fetch_usage_metrics_from_service(
     Args:
         service: Service to fetch usage metrics from
         filters: Filters to apply to the usage metrics
+        retry: Retry transient errors, for the scheduled scrapes only
     Returns:
         List of usage metrics data dictionaries
     """
@@ -303,16 +369,23 @@ def fetch_usage_metrics_from_service(
         return []
 
     return fetch_metrics_from_endpoint(
-        service, usage_metrics_endpoint, filters, config_prefix="usage_metrics"
+        service,
+        usage_metrics_endpoint,
+        filters,
+        config_prefix="usage_metrics",
+        retry=retry,
     )
 
 
-def fetch_metrics_from_service(service: Service) -> List[Dict[str, Any]]:
+def fetch_metrics_from_service(
+    service: Service, retry: bool = False
+) -> List[Dict[str, Any]]:
     """
     Fetch metrics from a service's metrics endpoint or CSV file.
 
     Args:
         service: Service to fetch metrics from
+        retry: Retry transient errors, for the scheduled scrapes only
 
     Returns:
         List of metrics data dictionaries
@@ -324,10 +397,10 @@ def fetch_metrics_from_service(service: Service) -> List[Dict[str, Any]]:
     metrics_endpoint = service.config.get("metrics_endpoint")
 
     if metrics_csv:
-        return fetch_metrics_from_csv(service, metrics_csv)
+        return fetch_metrics_from_csv(service, metrics_csv, retry=retry)
 
     if metrics_endpoint:
-        return fetch_metrics_from_endpoint(service, metrics_endpoint)
+        return fetch_metrics_from_endpoint(service, metrics_endpoint, retry=retry)
 
     logger.warning("No metrics endpoint or CSV configured for service %s", service.name)
     return []
@@ -338,6 +411,7 @@ def fetch_metrics_from_endpoint(
     metrics_endpoint: str,
     filters: Dict[str, Any] = None,
     config_prefix: str = "metrics",
+    retry: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     Fetch metrics from a service's metrics endpoint with pagination support.
@@ -350,6 +424,7 @@ def fetch_metrics_from_endpoint(
             and request settings for this endpoint ("metrics" or "usage_metrics").
             Credentials are never shared between the two endpoints: the usage
             endpoint reads only `usage_metrics_*` keys and falls back to nothing.
+        retry: Retry transient errors, for the scheduled scrapes only
 
     Returns:
         List of metrics data dictionaries
@@ -385,7 +460,7 @@ def fetch_metrics_from_endpoint(
 
         # Make request to metrics endpoint. Errors propagate: callers must
         # treat any failure as "fetch incomplete" and skip the stale-row sweep.
-        response = requests.get(paginated_url, headers=headers, timeout=30)
+        response = _get(paginated_url, headers, retry)
         response.raise_for_status()
 
         # Parse response
@@ -437,13 +512,16 @@ def fetch_metrics_from_endpoint(
     return all_metrics
 
 
-def fetch_metrics_from_csv(service: Service, metrics_csv: str) -> List[Dict[str, Any]]:
+def fetch_metrics_from_csv(
+    service: Service, metrics_csv: str, retry: bool = False
+) -> List[Dict[str, Any]]:
     """
     Fetch metrics from a CSV file with mapping configuration.
 
     Args:
         service: Service to fetch metrics from
         metrics_csv: URL or path to the CSV file
+        retry: Retry transient errors, for the scheduled scrapes only
 
     Returns:
         List of metrics data dictionaries
@@ -470,7 +548,7 @@ def fetch_metrics_from_csv(service: Service, metrics_csv: str) -> List[Dict[str,
 
     # Errors propagate: callers must treat any failure as "fetch incomplete"
     # and skip the stale-row sweep.
-    response = requests.get(metrics_csv, headers=headers, timeout=30)
+    response = _get(metrics_csv, headers, retry)
     response.raise_for_status()
 
     csv_content = response.text
