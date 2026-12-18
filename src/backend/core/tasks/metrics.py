@@ -173,7 +173,7 @@ def scrape_all_organization_usage_metrics():
 
     A service opts in with `usage_metrics_org_scrape` in its config. Each
     organization with an active subscription is then requested on its own, which
-    can take a while: run it well before the metric history is recorded.
+    can take a while.
     """
     results = []
     for service in Service.objects.filter(is_active=True):

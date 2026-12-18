@@ -8,10 +8,10 @@ time. It cannot be backfilled: history starts the day the task first runs.
 
 The history copies `Metric`, so it is only as good as the scrapes that fill it:
 
-- `scrape_all_service_metrics` (02:00) reads each service's `metrics_endpoint`
+- `scrape_all_service_metrics` reads each service's `metrics_endpoint`
   in bulk. Messages returns `storage_used` per SIRET there (`maildomain_users`),
   deduplicated per domain, which is the figure to bill on.
-- `scrape_all_organization_usage_metrics` (03:00) is for the services with no
+- `scrape_all_organization_usage_metrics` is for the services with no
   bulk endpoint (drive). With `"usage_metrics_org_scrape": true` in its config,
   the service's `usage_metrics_endpoint` is requested once per organization with
   an active subscription (`account_type=organization`, `account_id_key=siret`),
@@ -23,8 +23,10 @@ scrape, but they only exist for the organizations that were queried.
 
 ## Recording
 
-The `record_metric_history` task runs every day at 05:00 (`cron.json`), after
-the scrapes. It reads `Metric`, it does not call the services.
+The `record_metric_history` task runs every day at 02:00 (`cron.json`), in the
+same job as the two scrapes and right after them. The jobs are chained with `;`,
+so a failed scrape does not prevent the history from being recorded. It reads
+`Metric`, it does not call the services.
 
 A service opts in with the metric keys to keep in its config:
 
