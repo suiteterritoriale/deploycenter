@@ -34,8 +34,8 @@ PRICE_CONFIG_KEY = "price_eur_per_gb_month"
 # messages.
 BYTES_PER_GB = Decimal(1000**3)
 
-# The monthly price is pro-rated per day over the year, so a steady usage costs
-# the same every day and twelve months add up to twelve times the monthly price.
+# The monthly price is turned into a fixed price per day, averaged over leap
+# years. A month then costs in proportion to its days.
 DAYS_PER_YEAR = Decimal("365.25")
 
 # The days a missing run can be filled in for. A (organization, key) whose last

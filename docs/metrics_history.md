@@ -61,7 +61,8 @@ The price of a GB stored for a month, in euros, is `price_eur_per_gb_month` in
 the service config (for example `"0.10"`). An operator's `config_override` can
 replace it, for a negotiated price. The monthly price is spread over the year:
 a day costs `GB * price * 12 / 365.25`, so a steady usage costs the same every
-day.
+day. A month therefore costs in proportion to its days: at steady usage, a
+February is about 8% under the monthly price and a 31-day month about 1.8% over.
 
 The fee is computed when the day is recorded and stored on the row (`fee`), so
 changing the price only applies from the next recording on. It is empty when no
@@ -73,7 +74,7 @@ Storage is in bytes, and a GB is 1000^3 bytes, as in drive and messages.
 
 ## API
 
-`GET /api/v1.0/operators/<operator_id>/usage/?granularity=day|month` returns one
+`GET /api/v1.0/operators/<operator_id>/usage/?granularity=day|month|year` returns one
 result per period, service and key, summed over the organizations the operator
 ran a subscription for that day. `start`, `end`, `service` and `key` are
 optional. The "Espace convention" page (superusers only for now) reads it.

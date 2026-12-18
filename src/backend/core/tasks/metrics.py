@@ -32,6 +32,9 @@ METRIC_VALUE_LIMIT = Decimal(10) ** 14
 # Items held before they are stored while requesting organizations one by one.
 STORE_BATCH_SIZE = 1000
 
+# The item fields read by `_extract_org_identifiers`.
+ORGANIZATION_ID_KEYS = ("siret", "siren", "insee", "autodetect_id")
+
 
 @shared_task
 def scrape_all_service_metrics():
@@ -179,11 +182,19 @@ def scrape_all_organization_usage_metrics():
     return {"service_results": results, "timestamp": timezone.now().isoformat()}
 
 
-def _check_metric_values(items: List[Dict[str, Any]]) -> None:
-    """Raise ValueError unless every metric value can be stored in `Metric.value`."""
+def _check_items(items: List[Dict[str, Any]]) -> None:
+    """Raise ValueError unless every item names its organization and every metric
+    value can be stored in `Metric.value`."""
     for item in items:
         if not isinstance(item, dict):
             raise ValueError(f"Unexpected metrics item of type {type(item).__name__}")
+        identifiers = [item.get(key) for key in ORGANIZATION_ID_KEYS]
+        if any(
+            value is not None and not isinstance(value, str) for value in identifiers
+        ):
+            raise ValueError("Organization identifier is not a string")
+        if not any(identifiers):
+            raise ValueError("Metrics item without organization identifier")
         metrics = item.get("metrics")
         if metrics is None:
             continue
@@ -236,9 +247,9 @@ def scrape_organization_usage_metrics(service: Service) -> Dict[str, Any]:
                     "account_id_value": siret,
                 },
             )
-            # Checked before joining the batch: one bad value would make the
+            # Checked before joining the batch: one bad item would make the
             # whole batch fail to store.
-            _check_metric_values(fetched)
+            _check_items(fetched)
             items.extend(fetched)
         except (requests.RequestException, ValueError, KeyError) as e:
             failed += 1
@@ -398,6 +409,8 @@ def fetch_metrics_from_endpoint(
         if not results:
             logger.info("No more results at offset %d", offset)
             break
+        if not isinstance(count, int):
+            raise ValueError(f"Unexpected metrics count of type {type(count).__name__}")
 
         # Add results to our collection
         all_metrics.extend(results)

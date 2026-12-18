@@ -6,7 +6,7 @@ import datetime
 from decimal import Decimal
 
 from django.db.models import Count, F, Sum
-from django.db.models.functions import TruncMonth
+from django.db.models.functions import TruncMonth, TruncYear
 from django.utils import timezone
 
 from rest_framework import serializers
@@ -24,6 +24,8 @@ MAX_RANGE_DAYS = 800
 
 DAILY_DEFAULT_DAYS = 30
 MONTHLY_DEFAULT_MONTHS = 12
+# Two years stay under MAX_RANGE_DAYS.
+YEARLY_DEFAULT_YEARS = 2
 
 
 def _first_of_month(date, months_back=0):
@@ -36,7 +38,7 @@ def _first_of_month(date, months_back=0):
 class OperatorUsageQuerySerializer(serializers.Serializer):
     """Validate query params for the operator usage endpoint."""
 
-    granularity = serializers.ChoiceField(choices=["day", "month"])
+    granularity = serializers.ChoiceField(choices=["day", "month", "year"])
     start = serializers.DateField(required=False)
     end = serializers.DateField(required=False)
     service = serializers.IntegerField(required=False)
@@ -45,13 +47,18 @@ class OperatorUsageQuerySerializer(serializers.Serializer):
     def validate(self, attrs):
         """Fill the default period, and keep it to a size a response can hold."""
         end = attrs.get("end") or timezone.localdate()
-        if attrs["granularity"] == "month":
+        granularity = attrs["granularity"]
+        if granularity == "year":
+            default_start = datetime.date(end.year - YEARLY_DEFAULT_YEARS + 1, 1, 1)
+        elif granularity == "month":
             default_start = _first_of_month(end, MONTHLY_DEFAULT_MONTHS - 1)
         else:
             default_start = end - datetime.timedelta(days=DAILY_DEFAULT_DAYS - 1)
         start = attrs.get("start") or default_start
-        if attrs["granularity"] == "month":
-            # A partial first month would average over its remaining days only.
+        # A partial first period would average over its remaining days only.
+        if granularity == "year":
+            start = start.replace(month=1, day=1)
+        elif granularity == "month":
             start = start.replace(day=1)
 
         if start > end:
@@ -74,25 +81,27 @@ class OperatorUsageView(APIView):
     GET /api/v1.0/operators/<operator_id>/usage/
 
     Required query params:
-        - granularity: "day" or "month".
+        - granularity: "day", "month" or "year".
 
     Optional query params:
         - start / end: first and last day (YYYY-MM-DD). Default to the last 30
-          days, or the last 12 months. A monthly period starts on the 1st of the
-          month of `start`.
+          days, the last 12 months, or this year and the previous one. A monthly
+          or yearly period starts on the first day of the month or year of
+          `start`.
         - service: Service ID to filter on.
         - key: Metric key to filter on.
 
     Returns one result per period, service and key, summed over the
     organizations the operator ran a subscription for on each day:
-        - period: the day, or the first day of the month.
-        - value: the total of the day. For a month, the average of its days.
+        - period: the day, or the first day of the month or year.
+        - value: the total of the day. For a month or year, the average of its
+          days.
         - fee: the sum of the fees recorded with each day, in euros. Null unless
           every recorded day of the period has one (no price configured, or
           configured part way through), so a partial total is never returned.
         - days: the days of the period that have data.
 
-    A month ends at `end`: the current month only covers the days so far.
+    A month or year ends at `end`: the current one only covers the days so far.
     """
 
     authentication_classes = [
@@ -118,7 +127,9 @@ class OperatorUsageView(APIView):
         if params.get("key"):
             queryset = queryset.filter(key=params["key"])
 
-        if params["granularity"] == "month":
+        if params["granularity"] == "year":
+            queryset = queryset.annotate(period=TruncYear("date"))
+        elif params["granularity"] == "month":
             queryset = queryset.annotate(period=TruncMonth("date"))
         else:
             queryset = queryset.annotate(period=F("date"))

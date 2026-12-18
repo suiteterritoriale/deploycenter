@@ -146,10 +146,23 @@ def test_an_organization_with_an_unstorable_value_is_counted_as_failed(bad_value
 
 @responses.activate
 @pytest.mark.parametrize(
-    "body", ["oops", 12, {"results": "oops"}, {"count": 1, "results": [None]}]
+    "body",
+    [
+        "oops",
+        12,
+        {"results": "oops"},
+        {"count": 1, "results": [None]},
+        {"count": "1", "results": [{"siret": "11111111111111"}]},
+        {"count": 1, "results": [{"metrics": {"storage_used": 1000}}]},
+        {
+            "count": 1,
+            "results": [{"siret": 11111111111111, "metrics": {"storage_used": 1000}}],
+        },
+    ],
 )
 def test_a_malformed_response_is_counted_as_failed(body):
-    """A body that is not a list of results does not stop the others."""
+    """A body that is not a list of results naming their organization does not
+    stop the others."""
     service = _service()
     _subscribe(service, "11111111111111")
     working = _subscribe(service, "22222222222222")

@@ -247,6 +247,62 @@ def test_default_period_is_the_last_12_months(setup):
     ]
 
 
+def test_yearly_usage_averages_the_days_and_adds_the_fees(setup):
+    """A year's value is the average of its daily totals, its fee their sum."""
+    _record(
+        setup["operator"],
+        setup["drive"],
+        setup["alpha"],
+        datetime.date(2026, 2, 1),
+        1000,
+        fee="1",
+    )
+    _record(
+        setup["operator"],
+        setup["drive"],
+        setup["alpha"],
+        datetime.date(2025, 12, 31),
+        5,
+        fee="1",
+    )
+
+    response = _get(
+        setup,
+        granularity="year",
+        start="2026-06-01",
+        end="2026-12-31",
+        service=setup["drive"].id,
+    )
+
+    # The February day is not left out: a year starts on January 1st.
+    assert response.json()["results"] == [
+        {
+            "period": "2026-01-01",
+            "service": setup["drive"].id,
+            "key": "storage_used",
+            "value": "415.000000",
+            "fee": "3.2500000000",
+            "days": 4,
+        }
+    ]
+
+
+def test_default_period_is_this_year_and_the_previous_one(setup):
+    """Without start and end, a yearly period starts on January 1st last year."""
+    models.MetricHistory.objects.all().delete()
+    first_day = datetime.date(timezone.localdate().year - 1, 1, 1)
+    operator, drive, alpha = setup["operator"], setup["drive"], setup["alpha"]
+    _record(operator, drive, alpha, first_day, 1)
+    _record(operator, drive, alpha, first_day - datetime.timedelta(days=1), 2)
+
+    response = _get(setup, granularity="year")
+
+    assert response.status_code == 200
+    assert [(row["period"], row["value"]) for row in response.json()["results"]] == [
+        (first_day.isoformat(), "1.000000")
+    ]
+
+
 @pytest.mark.parametrize(
     "params",
     [

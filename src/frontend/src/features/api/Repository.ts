@@ -677,14 +677,14 @@ export const addOrganizations = async (
   return (await response.json()) as { created: number; already_existing: number };
 };
 
-export type UsageGranularity = "day" | "month";
+export type UsageGranularity = "day" | "month" | "year";
 
 export type UsagePoint = {
-  // The day, or the first day of the month (YYYY-MM-DD).
+  // The day, or the first day of the month or year (YYYY-MM-DD).
   period: string;
   service: number;
   key: string;
-  // Bytes. For a month, the average of its daily totals.
+  // Bytes. For a month or year, the average of its daily totals.
   value: string;
   // Euros, null when the service has no price configured.
   fee: string | null;

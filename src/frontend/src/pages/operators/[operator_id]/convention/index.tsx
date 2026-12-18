@@ -29,8 +29,14 @@ const BYTES_PER_GB = 1000 ** 3;
 const CHART_HEIGHT = 360;
 const CHART_COLOR = "#000091";
 
-const GRANULARITIES: UsageGranularity[] = ["day", "month"];
+const GRANULARITIES: UsageGranularity[] = ["day", "month", "year"];
 const UNITS: Unit[] = ["gb", "eur"];
+
+const PERIOD_FORMATS: Record<UsageGranularity, Intl.DateTimeFormatOptions> = {
+  day: { day: "2-digit", month: "2-digit", timeZone: "UTC" },
+  month: { month: "2-digit", year: "numeric", timeZone: "UTC" },
+  year: { year: "numeric", timeZone: "UTC" },
+};
 
 type Point = {
   period: string;
@@ -84,24 +90,27 @@ export default function ConventionPage() {
   const [granularity, setGranularity] = useState<UsageGranularity>("day");
   const [unit, setUnit] = useState<Unit>("gb");
 
-  // Both periods are always loaded: the chart shows one, and the tiles read
-  // the latest day and the current month from them.
+  // Every granularity is loaded: the chart shows one, and the tiles read the
+  // latest day and the current month.
   const dailyQuery = useOperatorUsage(operatorId, { granularity: "day" });
   const monthlyQuery = useOperatorUsage(operatorId, { granularity: "month" });
+  const yearlyQuery = useOperatorUsage(operatorId, { granularity: "year" });
   const { data: services } = useOperatorServices(operatorId);
 
+  // The API sends numeric ids, whatever the ServiceLight type says.
   const serviceName = (id: string) =>
-    services?.results.find((service) => service.id === id)?.name ?? `#${id}`;
+    services?.results.find((service) => String(service.id) === id)?.name ??
+    `#${id}`;
 
   const serviceIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const query of [dailyQuery, monthlyQuery]) {
+    for (const query of [dailyQuery, monthlyQuery, yearlyQuery]) {
       for (const point of query.data?.results ?? []) {
         if (point.key === STORAGE_KEY) ids.add(String(point.service));
       }
     }
     return [...ids].sort((a, b) => Number(a) - Number(b));
-  }, [dailyQuery, monthlyQuery]);
+  }, [dailyQuery, monthlyQuery, yearlyQuery]);
 
   // The selected service can disappear from the tabs (data reloaded, operator
   // changed): fall back to all of them instead of charting nothing.
@@ -114,6 +123,10 @@ export default function ConventionPage() {
   const monthly = useMemo(
     () => sumByPeriod(monthlyQuery.data?.results ?? [], selectedServiceId),
     [monthlyQuery.data, selectedServiceId]
+  );
+  const yearly = useMemo(
+    () => sumByPeriod(yearlyQuery.data?.results ?? [], selectedServiceId),
+    [yearlyQuery.data, selectedServiceId]
   );
 
   const language = i18n.language;
@@ -132,21 +145,27 @@ export default function ConventionPage() {
   // The dates are calendar days, not instants: reading and printing them in UTC
   // keeps the day the server gave.
   const formatPeriod = (period: string) =>
-    new Intl.DateTimeFormat(
-      language,
-      granularity === "month"
-        ? { month: "2-digit", year: "numeric", timeZone: "UTC" }
-        : { day: "2-digit", month: "2-digit", timeZone: "UTC" }
-    ).format(new Date(period));
+    new Intl.DateTimeFormat(language, PERIOD_FORMATS[granularity]).format(
+      new Date(period)
+    );
 
   const currentStorage = daily.length > 0 ? daily[daily.length - 1] : null;
   // The server's days are UTC too.
-  const currentMonth = `${new Date().toISOString().slice(0, 7)}-01`;
-  const currentFee =
-    monthly.find((point) => point.period === currentMonth)?.fee ?? null;
+  const now = new Date();
+  const monthStart = (monthsBack: number) =>
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - monthsBack, 1))
+      .toISOString()
+      .slice(0, 10);
+  const monthFee = (period: string) =>
+    monthly.find((point) => point.period === period)?.fee ?? null;
+  const currentFee = monthFee(monthStart(0));
+  const previousFee = monthFee(monthStart(1));
 
-  const series = granularity === "day" ? daily : monthly;
-  const query = granularity === "day" ? dailyQuery : monthlyQuery;
+  const { series, query } = {
+    day: { series: daily, query: dailyQuery },
+    month: { series: monthly, query: monthlyQuery },
+    year: { series: yearly, query: yearlyQuery },
+  }[granularity];
   const hasFee = series.some((point) => point.fee !== null);
 
   const chartData = series.map((point) => ({
@@ -276,6 +295,14 @@ export default function ConventionPage() {
           </div>
           <div className="dc__convention__tile__value">
             {currentStorage ? formatGb(currentStorage.gb) : "-"}
+          </div>
+        </div>
+        <div className="dc__convention__tile">
+          <div className="dc__convention__tile__label">
+            {t("convention.tiles.previous_fee")}
+          </div>
+          <div className="dc__convention__tile__value">
+            {previousFee === null ? "-" : formatEur(previousFee)}
           </div>
         </div>
         <div className="dc__convention__tile">
