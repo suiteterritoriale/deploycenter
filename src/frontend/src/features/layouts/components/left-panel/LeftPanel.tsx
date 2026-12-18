@@ -39,6 +39,14 @@ export const LeftPanel = () => {
                   pathname.startsWith("/operators/[operator_id]/metrics"),
                 badge: t("left_panel.beta"),
               },
+              {
+                label: t("left_panel.add_organizations"),
+                href: `/operators/${operatorId}/add-organizations`,
+                icon: { type: "material" as const, name: "library_add" },
+                isActive: (pathname: string) =>
+                  pathname.startsWith("/operators/[operator_id]/add-organizations"),
+                badge: t("left_panel.beta"),
+              },
             ]
           : []),
       ]

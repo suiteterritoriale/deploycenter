@@ -71,6 +71,15 @@ class OperatorAccessPermission(permissions.BasePermission):
         return has_role
 
 
+class IsSuperuser(permissions.BasePermission):
+    """Allows access only to authenticated superusers."""
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user and request.user.is_authenticated and request.user.is_superuser
+        )
+
+
 def user_has_role_in_organization(request, organization_id, operator_id=None):
     """
     Check if the user has a role in a organization's operator.
