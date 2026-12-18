@@ -18,8 +18,9 @@ The UI only ever offers the first when editing the second, but that is a
 convention, not an enforced invariant: the write path
 (`ServiceSubscriptionSerializer._validate_proconnect_subscription`) checks that a
 superuser's domains are well-formed and claimed by no other active subscription —
-it does **not** check them against `routable_domains()`. A routed domain also
-counts as its own provenance, so one put there by mistake becomes routable, is
+it does **not** check them against `routable_domains()`. A domain an active
+subscription routes also counts as its own provenance (`live`), so one put there
+by mistake becomes routable, is
 published in the generated allowlist as a `source: routed` row (it is live), and matches on both
 sides of `proconnect_detect_drift`. Nothing downstream will flag it.
 
@@ -59,7 +60,9 @@ sooner.
 One function, `domain_provenances()`, decides what may be routed, and everything
 else reads it — the allowlist build, the API payload, the modal:
 
-- routable = live (`routed`) ∪ `candidates` ∪ `manual` ∪ `dpnt`;
+- routable = `live` (what active subscriptions send today) ∪ `candidates` ∪
+  `manual` ∪ `dpnt`. `live` is computed, not a bucket, and is not the
+  allowlist's `routed` source (see below);
 - a discard hides a candidate or a manual domain;
 - a discard never hides a DILA domain — service-public.gouv.fr is authoritative;
 - a discard never hides a live one either — dropping a domain the provider is
@@ -105,32 +108,39 @@ never restates the rule:
     source: routed
   ```
 
-  - `routed`: the domain is already live, an active subscription sends it today.
-    This is checked against the live subscriptions, not the buckets: a live domain
-    that also sits in `dpnt`, `candidates` or `manual` is `routed`. api-partenaires
+  - `routed`: a human vouches for the domain. Either it is already live (an active
+    subscription sends it today, checked against the subscriptions, not the
+    buckets: a live domain that also sits in `dpnt`, `candidates` or `manual` is
+    `routed`), or it is not live, not a usable `dila` row, and a superuser added
+    it (the `manual` bucket, usually after an operator's request). api-partenaires
     checks every `dila` row against DILA and refuses the ones that fail, but accepts
     a `routed` row as is (with a warning), so a live domain must never depend on
-    that check.
+    that check. It is also the only way in for a `type=other` organization, which
+    has no fiche and is never in DILA.
+
+    So in this file `routed` does **not** mean live. The label is api-partenaires':
+    they had a `manual` source and renamed it `routed` in their #80, and their
+    schema has no other source without a fiche. A `manual` row from us would fail
+    their whole file. What is live comes from the subscriptions, never from this
+    field (nothing in Deploy Center reads `source` back).
   - `dila`: not live, in the `dpnt` bucket (declared on service-public.gouv.fr). A
     `dila` row must have a `fiche`.
-  - `manual`: not live, added by a superuser (the `manual` bucket).
   - `candidate`: not live, generated from the collectivité's name (the
     `candidates` bucket). A `dpnt` domain whose organization has no valid fiche
     ends up here too, or in `routed` if it is live.
 
-  The best applicable source wins, in the order `routed`, `dila`, `manual`,
-  `candidate`.
+  The first that applies wins: live, `dila`, `manual`, `candidate`.
 
   A domain is looked up across all organizations, not only those scoped to the
   provider being written:
 
-  - a `manual` or `candidate` row is not written for a provider when the domain is
-    live on another provider (it would be refused as taken). A `dila` row is kept on
-    every provider whose scope holds the organization, except when the domain is
+  - a `manual` or `candidates` domain is not written for a provider when the domain
+    is live on another provider (it would be refused as taken). A `dila` row is kept
+    on every provider whose scope holds the organization, except when the domain is
     live on another provider and another organization declares it at DILA too;
   - a `candidate` row is not written when another organization has the domain in
     `dpnt`, which is how a homonym's guess stops overwriting a `dila` row. A
-    `manual` row is kept: a superuser chose it.
+    `manual` domain is kept: a superuser chose it.
 
   - `siret` is the organization's SIRET, on every row that has a valid one (14
     digits). It is quoted: bare, 14 digits are a YAML integer.
@@ -138,9 +148,10 @@ never restates the rule:
     organization is a commune, an EPCI, a département or a région. It must look
     like a fiche (`https://lannuaire.service-public.gouv.fr/.../<uuid>`).
 
-  Their schema (`src/oidc_providers_config.ts` in api-partenaires) currently knows
-  `dila` and `routed` only (`candidate` was removed in #90 and `manual` renamed to
-  `routed` in #80), so the file we generate is not accepted by it as is. The renderer refuses to write an
+  Their schema (`src/allowlist/index.ts` in api-partenaires) knows `candidate` and
+  `dila`, both with a required `fiche`, and `routed`, with an optional one (their
+  `manual` was renamed to `routed` in #80). A single row outside it fails their
+  whole file. The renderer refuses to write an
   unknown source, a `dila` row without a valid fiche, or a fiche or SIRET with an
   invalid shape: this file gates authentication, and these values are imported data.
 
@@ -250,6 +261,12 @@ The gap this leaves is that layer 4 runs on *their* side, at review time, on a P
 built from data layers 1 to 3 already let through. Closing it here means teaching
 the generator the same rules: apply the deny list and the "exactly one
 collectivité" test to the website domain as well as the email one.
+
+Until then, `scripts/proconnect_allowlist_pr.sh` builds the PR: it downloads our
+allowlist, runs the review script against upstream's file, drops `not_allowed` and
+`to_be_validated` with `scripts/filter_proconnect_allowlist.py` (deployed and
+`source: routed` rows stay, with the exceptions in its docstring) and opens the PR from a fork. `--dry-run` stops before committing,
+`--list-dropped` only prints the domains of the dropped categories.
 
 ## Pushing
 

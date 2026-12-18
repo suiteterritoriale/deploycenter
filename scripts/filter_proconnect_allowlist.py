@@ -6,7 +6,7 @@ Sert a ramener une grosse PR a ce qu'un relecteur acceptera sans discuter ::
 
     python validate_proconnect_allowlist.py --base b.yaml --head h.yaml --csv c.csv
     python filter_proconnect_allowlist.py --head h.yaml --categories c.csv \\
-        --drop not_allowed,to_be_validated --out submit.yaml
+        --drop not_allowed,to_be_validated --hacked hacked.tsv --out submit.yaml
 
 Ce script ne decide rien. Tout ce qu'il sait vient du CSV produit par
 validate_proconnect_allowlist.py: la categorie de chaque domaine, et s'il est
@@ -29,23 +29,32 @@ Trois choses que le filtrage ne fera pas:
   159 domaines en production sont classes ``reconstructible``: un filtre naif
   aurait donc coupe du courrier qui fonctionne aujourd'hui;
 - il ne supprime jamais une entree ``source: routed`` de ``--head``, quelle que
-  soit sa categorie: ce domaine est deja rattache au fournisseur chez nous, et
-  api-partenaires refuse de rattacher un domaine absent de la liste deployee
-  (``attached_email_domain_not_allowed``): le retirer le rendrait impossible a
-  rattacher de nouveau apres un detachement. (L'ancien PATCH, lui, verifiait
-  TOUS les domaines de la liste: un seul domaine routed absent bloquait tout le
-  fournisseur.)
+  soit sa categorie. Un humain s'en porte garant: soit le domaine est deja
+  rattache au fournisseur chez nous, soit un superutilisateur l'a ajoute a la main
+  (par exemple pour une organisation ``type=other``, qui n'est jamais dans la
+  DILA). Pour un domaine rattache, api-partenaires refuse de rattacher un domaine
+  absent de la liste deployee (``attached_email_domain_not_allowed``): le retirer
+  le rendrait impossible a rattacher de nouveau apres un detachement. (L'ancien
+  PATCH, lui, verifiait TOUS les domaines de la liste: un seul domaine routed
+  absent bloquait tout le fournisseur.)
   La regle vaut par couple (fournisseur, domaine): un domaine routed chez l'un
   ne sauve pas la meme ligne chez un autre.
 
 Deux exceptions, qui jouent dans l'autre sens. La premiere: une entree non routed
 d'un domaine que plusieurs collectivites declarent a la DILA (colonne ``shared`` du
 CSV, quelle que soit sa categorie) est retiree quand ce domaine est deja route chez
-un autre fournisseur, meme s'il est deploye. La seconde: les domaines de proconnect_hacked_sites.tsv
-(sites detectes comme pirates) sont retires quelle que soit leur categorie, et meme
-s'ils sont deja deployes ou routed. C'est actif par defaut, chaque retrait est
+un autre fournisseur, meme s'il est deploye. La seconde: les domaines du TSV
+``--hacked`` (sites detectes comme pirates, une ligne ``<site><TAB><raison>``; un
+"www." devant le site est ignore) sont retires quelle que soit leur categorie, et
+meme s'ils sont deja deployes ou routed. proconnect_allowlist_pr.sh le construit
+depuis l'export des sites compromis de Suite territoriale. Chaque retrait est
 journalise (avec son etat deploye/routed, pour qu'on puisse aussi les detacher
-chez nous), et ``--no-hacked`` le desactive.
+chez nous). ``--hacked`` est obligatoire, sauf avec ``--no-hacked``.
+
+Attention: ``routed`` vient du fichier, pas des abonnements. Une ligne ``manual``
+chez nous y est ecrite ``routed`` (voir ALLOWLIST_SOURCES dans
+core/services/proconnect.py), donc "route chez un autre fournisseur" et l'etat
+"routed" du journal veulent dire "garanti par un humain", pas forcement "rattache".
 
 Toute ligne conservee est recopiee octet pour octet: le diff ne contient que des
 suppressions, jamais une reecriture.
@@ -60,7 +69,6 @@ from pathlib import Path
 
 from validate_proconnect_allowlist import scan_allowlist
 
-DEFAULT_HACKED = Path(__file__).with_name("proconnect_hacked_sites.tsv")
 _HOST_RE = re.compile(
     r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+"
 )
@@ -231,12 +239,11 @@ def main(argv=None):
         "'not_allowed,to_be_validated'.",
     )
     parser.add_argument("--out", required=True, help="Ou ecrire le resultat.")
-    parser.add_argument(
-        "--hacked",
-        default=str(DEFAULT_HACKED),
-        help="Le TSV des sites pirates a retirer (defaut: %(default)s).",
+    hacked_group = parser.add_mutually_exclusive_group(required=True)
+    hacked_group.add_argument(
+        "--hacked", help="Le TSV des sites pirates a retirer (<site><TAB><raison>)."
     )
-    parser.add_argument(
+    hacked_group.add_argument(
         "--no-hacked",
         action="store_true",
         help="Ne pas retirer les sites pirates.",

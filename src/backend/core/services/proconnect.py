@@ -433,25 +433,40 @@ PROCONNECT_DOMAIN_BUCKETS = (
 )
 
 # Provenances feeding the routable set, low → high priority. A domain carrying
-# several keeps the highest one (what the allowlist YAML comments report).
-# "routed" is not a bucket: it is what the org's active subscriptions send today.
-ROUTABLE_PROVENANCES = ("routed", "candidates", "manual", "dpnt")
+# several keeps the highest one.
+# "live" is not a bucket: it is what the org's active subscriptions send today.
+# Not to be confused with the allowlist's "routed" source (ALLOWLIST_SOURCES),
+# which is api-partenaires' label and also covers manual domains that are not live.
+ROUTABLE_PROVENANCES = ("live", "candidates", "manual", "dpnt")
 
-# Source of each allowed domain in the file api-partenaires reads:
-#   "routed"     already live: an active subscription sends it today
-#   "dila"       not live, declared on service-public.gouv.fr (``dpnt``); needs a
-#                valid fiche
-#   "manual"     not live, added by a superuser (``manual``)
-#   "candidate"  everything else (``candidates``)
-# The best applicable wins, in that order.
+# Source of each allowed domain in the file api-partenaires reads. These are
+# THEIR labels, not ours: their schema (src/allowlist/index.ts in
+# proconnect-gouv/api-partenaires) accepts exactly these three, and a single row
+# with any other source fails their whole file.
+#
+#   "dila"       declared on service-public.gouv.fr (``dpnt``). Fiche required;
+#                their CI checks the domain against DILA.
+#   "candidate"  generated from the collectivité's name (``candidates``). Fiche
+#                required; their CI checks the name.
+#   "routed"     no fiche required and nothing checked: their CI reports it as
+#                "manual exception, not attested by DILA". We write it for:
+#                - a live domain (an active subscription sends it today);
+#                - a domain a superuser added (``manual``), even if NOT live yet.
+#
+# The second case is why "routed" in this file does NOT mean "live". Upstream
+# had a "manual" source and renamed it to "routed" (their #80), so their
+# "routed" is the human-vouched exception. It is also the only way in for a
+# type=other organization: it has no fiche and is never in DILA, so neither
+# "dila" nor "candidate" can carry its domains. To know what is live, read the
+# subscriptions (routed_domains), never this field.
+#
+# Precedence: live, then dila, then manual, then candidate.
 ALLOWLIST_SOURCE_DILA = "dila"
 ALLOWLIST_SOURCE_ROUTED = "routed"
-ALLOWLIST_SOURCE_MANUAL = "manual"
 ALLOWLIST_SOURCE_CANDIDATE = "candidate"
 ALLOWLIST_SOURCES = (
     ALLOWLIST_SOURCE_DILA,
     ALLOWLIST_SOURCE_ROUTED,
-    ALLOWLIST_SOURCE_MANUAL,
     ALLOWLIST_SOURCE_CANDIDATE,
 )
 
@@ -541,7 +556,7 @@ def routed_domains(
     """Domains currently routed by the org's active ProConnect subscriptions.
 
     When ``idp_id`` is given, only subscriptions resolving to that provider are
-    counted — so the allowlist's "routed" (live) set for an idp is exactly what
+    counted — so the allowlist's live set for an idp is exactly what
     :func:`idp_routed_domains` would push there, never another provider's domains.
     """
     domains: set[str] = set()
@@ -562,7 +577,7 @@ def domain_provenances(
     THE routable rule, written once — the allowlist build, the API payload and the
     UI all read it from here:
 
-    - a domain is routable when it is live (``routed``) or sits in ``candidates``,
+    - a domain is routable when it is ``live`` or sits in ``candidates``,
       ``manual`` or ``dpnt``;
     - a discard hides a candidate or a manual domain;
     - a discard never hides a DILA (``dpnt``) domain: service-public.gouv.fr is
@@ -573,7 +588,7 @@ def domain_provenances(
     ``requested`` is not routable — it is a pending ask, not a decision.
 
     The value is the highest-priority provenance (:data:`ROUTABLE_PROVENANCES`).
-    With ``idp_id``, "routed" means routed *to that provider*, so one provider's
+    With ``idp_id``, "live" means routed *to that provider*, so one provider's
     allowlist never inherits another's live domains.
     """
     return _provenances(
@@ -581,15 +596,15 @@ def domain_provenances(
     )
 
 
-def _provenances(buckets: dict, routed: set[str]) -> dict[str, str]:
+def _provenances(buckets: dict, live: set[str]) -> dict[str, str]:
     """The rule of :func:`domain_provenances`, on already normalized inputs."""
     sources = {
-        "routed": routed,
+        "live": live,
         "candidates": set(buckets["candidates"]),
         "manual": set(buckets["manual"]),
         "dpnt": set(buckets["dpnt"]),
     }
-    hidden = set(buckets["discarded"]) - sources["dpnt"] - sources["routed"]
+    hidden = set(buckets["discarded"]) - sources["dpnt"] - sources["live"]
 
     provenances: dict[str, str] = {}
     for provenance in ROUTABLE_PROVENANCES:
@@ -1619,7 +1634,10 @@ def iter_proconnect_allowlist():
             elif owner.provenance == "dpnt" and has_fiche:
                 source = ALLOWLIST_SOURCE_DILA
             elif owner.provenance == "manual":
-                source = ALLOWLIST_SOURCE_MANUAL
+                # Not live, yet written "routed" on purpose: api-partenaires has
+                # no "manual" source, and "routed" is their manual exception.
+                # See ALLOWLIST_SOURCES for why this is not a mislabel.
+                source = ALLOWLIST_SOURCE_ROUTED
             else:
                 source = ALLOWLIST_SOURCE_CANDIDATE
             # Every row carries its fiche when the organization is one that has
