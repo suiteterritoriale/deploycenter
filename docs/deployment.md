@@ -55,6 +55,33 @@ Migrations are not run by the images:
 $ docker compose --profile prod run --rm --build backend-prod python manage.py migrate
 ```
 
+### Published images
+
+The workflow `.github/workflows/deploycenter-ghcr.yml` builds and pushes two
+images on each push to `main` and on each `v*` git tag. It calls the reusable
+workflow `.github/workflows/docker-publish.yml` one time for each image.
+
+| Image | Tags |
+|-------|------|
+| `ghcr.io/suiteterritoriale/deploycenter-frontend` | `main`, `X.Y.Z`, `X.Y`, `latest` |
+| `ghcr.io/suiteterritoriale/deploycenter-backend` | `main`, `X.Y.Z`, `X.Y`, `latest` |
+
+The tag `main` follows the `main` branch. A git tag `vX.Y.Z` gives the tags
+`X.Y.Z`, `X.Y`, and `latest`. A prerelease tag does not give `latest`.
+
+Both images use the `runtime-prod` target (the `all` images above), not the
+distroless target. Each tag above is one multi-arch image for `linux/amd64`
+and `linux/arm64`. The workflow also pushes the tags `<tag>-amd64` and
+`<tag>-arm64`. Each of these tags holds one platform only. The frontend image
+is built with an empty `API_ORIGIN`, so the SPA calls the API on the origin
+that served it.
+
+Each image has a signed build provenance attestation. To verify it:
+
+```shellscript
+$ gh attestation verify oci://ghcr.io/suiteterritoriale/deploycenter-backend:main --owner suiteterritoriale
+```
+
 ## Caddy build
 
 Caddy is compiled from source in both targets, from
