@@ -116,7 +116,9 @@ n'ait aucun raisonnement a refaire.
 Aucune dependance tierce: le script tourne sur un Python 3 nu, sans rien
 d'installe. Il n'y a donc rien d'autre a auditer que ce fichier.
 
-Le code de sortie vaut 1 des qu'un domaine tombe dans ``not_allowed``.
+Le code de sortie vaut 2 quand une ligne n'a pas ete comprise (section PARSING du
+rapport: le classement ne couvre alors pas tout le fichier), sinon 1 des qu'un
+domaine tombe dans ``not_allowed``, sinon 0.
 """
 
 import argparse
@@ -1413,8 +1415,9 @@ def main(argv=None):
     if args.csv:
         write_csv(args.csv, ordered, previous)
 
-    denied = any(d.category == "not_allowed" for d in ordered)
-    return 1 if (denied or problems) else 0
+    if problems:
+        return 2
+    return 1 if any(d.category == "not_allowed" for d in ordered) else 0
 
 
 if __name__ == "__main__":

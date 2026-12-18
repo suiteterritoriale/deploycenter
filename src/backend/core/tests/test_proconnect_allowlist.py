@@ -137,7 +137,7 @@ def test_org_rpnt_valid_domains_email_needs_both_criteria():
 
 
 def test_build_allowlist_includes_routed_domains():
-    """A subscription's domains land in its provider's entry, tagged "routed"."""
+    """A subscription's domains land in its provider's entry, tagged "live"."""
     operator = factories.OperatorFactory()
     service = _proconnect_service("idp-x")
     _active_subscription(service, operator, ["a.fr", "b.fr"])
@@ -147,7 +147,7 @@ def test_build_allowlist_includes_routed_domains():
     assert entries[0]["uid"] == "idp-x"
     assert _domains(entries[0]) == ["a.fr", "b.fr"]
     assert all(
-        i["source"] == "routed" for i in entries[0]["allowed_attached_email_domains"]
+        i["source"] == "live" for i in entries[0]["allowed_attached_email_domains"]
     )
 
 
@@ -272,8 +272,8 @@ def test_build_allowlist_dila_domain_without_a_valid_fiche_is_a_candidate(url):
     assert item["fiche"] is None
 
 
-def test_build_allowlist_routed_means_live_only():
-    """A live domain is `routed` whatever bucket also holds it; the others are
+def test_build_allowlist_live_wins_over_buckets():
+    """A live domain is `live` whatever bucket also holds it; the others are
     `manual` or `candidate` after their bucket."""
     operator = factories.OperatorFactory(config={"departements": ["01"]})
     service = _proconnect_service("idp-x")
@@ -293,12 +293,31 @@ def test_build_allowlist_routed_means_live_only():
     }
 
     assert by_domain == {
-        "live.fr": "routed",
-        "live-cand.fr": "routed",  # live wins over its candidates bucket
-        "live-manual.fr": "routed",  # and over its manual bucket
+        "live.fr": "live",
+        "live-cand.fr": "live",  # live wins over its candidates bucket
+        "live-manual.fr": "live",  # and over its manual bucket
         "cand.fr": "candidate",
         "manual.fr": "manual",
     }
+
+
+def test_build_allowlist_other_org_manual_domain_has_no_fiche():
+    """A type=other org is never in DILA and has no fiche: a domain a superuser
+    added for it is `manual` without one (the PR script turns it into
+    api-partenaires' `routed`, their only source that needs no fiche)."""
+    operator = factories.OperatorFactory(config={"departements": ["01"]})
+    service = _proconnect_service("idp-x")
+    factories.OperatorServiceConfigFactory(operator=operator, service=service)
+    factories.OrganizationFactory(
+        departement_code_insee="01",
+        type="other",
+        siret=SIRET,
+        proconnect_domains={"manual": ["x.fr"]},
+    )
+
+    (item,) = build_proconnect_allowlist()[0]["allowed_attached_email_domains"]
+
+    assert item == {"domain": "x.fr", "source": "manual", "fiche": None, "siret": SIRET}
 
 
 @pytest.mark.parametrize(
@@ -373,10 +392,11 @@ def test_build_allowlist_source_priority_prefers_dila():
     assert by_domain["x.fr"] == "dila"
 
 
-def test_build_allowlist_live_dila_domain_is_routed():
-    """A live domain is "routed" even when DILA declares it: api-partenaires checks
-    every "dila" row against DILA and refuses the ones that fail, but takes
-    "routed" as is. A DILA domain that is not live stays "dila"."""
+def test_build_allowlist_live_dila_domain_is_live():
+    """A live domain is "live" even when DILA declares it: api-partenaires checks
+    every "dila" row against DILA and refuses the ones that fail, but takes their
+    "routed" (what "live" becomes in the PR) as is. A DILA domain that is not live
+    stays "dila"."""
     operator = factories.OperatorFactory(config={"departements": ["01"]})
     service = _proconnect_service("idp-x")
     factories.OperatorServiceConfigFactory(operator=operator, service=service)
@@ -393,7 +413,7 @@ def test_build_allowlist_live_dila_domain_is_routed():
         is_active=True,
     )
 
-    assert _sources_by_uid() == {"idp-x": {"live.fr": "routed", "idle.fr": "dila"}}
+    assert _sources_by_uid() == {"idp-x": {"live.fr": "live", "idle.fr": "dila"}}
 
 
 def _homonyms(**overrides):
@@ -457,7 +477,7 @@ def test_build_allowlist_routing_homonym_owns_the_row(also_a_candidate):
 
     item = _xyz_row()
 
-    assert item["source"] == "routed"
+    assert item["source"] == "live"
     assert item["fiche"] == second.service_public_url
     assert item["siret"] == second.siret
 
@@ -559,7 +579,7 @@ def _sources_by_uid():
 
 def test_build_allowlist_domain_live_on_one_idp_is_not_proposed_on_another():
     """A commune routed to xyz.bzh on idp-a, with xyz.bzh also in its manual bucket,
-    gets the `routed` row on idp-a only: idp-b would reject it as already taken."""
+    gets the `live` row on idp-a only: idp-b would reject it as already taken."""
     operator = factories.OperatorFactory(config={"departements": ["22"]})
     svc_a = _proconnect_service("idp-a")
     svc_b = _proconnect_service("idp-b")
@@ -579,7 +599,7 @@ def test_build_allowlist_domain_live_on_one_idp_is_not_proposed_on_another():
     )
 
     assert _sources_by_uid() == {
-        "idp-a": {"xyz.fr": "dila", "xyz.bzh": "routed"},
+        "idp-a": {"xyz.fr": "dila", "xyz.bzh": "live"},
         "idp-b": {"xyz.fr": "dila"},
     }
 
@@ -606,7 +626,7 @@ def test_build_allowlist_candidate_live_for_another_org_on_another_idp_is_droppe
     )
 
     assert _sources_by_uid() == {
-        "idp-a": {"taken.fr": "routed"},
+        "idp-a": {"taken.fr": "live"},
         "idp-b": {"free.fr": "candidate"},
     }
 
@@ -644,7 +664,7 @@ def test_build_allowlist_dila_domain_routed_elsewhere_and_shared_is_dropped():
     idp-b must not get a second row for it, `dila` or otherwise."""
     _two_providers_one_operator_dila_domain(second_declarer=True)
 
-    assert _sources_by_uid() == {"idp-a": {"shared.bzh": "routed"}, "idp-b": {}}
+    assert _sources_by_uid() == {"idp-a": {"shared.bzh": "live"}, "idp-b": {}}
 
 
 def test_build_allowlist_dila_domain_routed_elsewhere_alone_is_kept():
@@ -653,7 +673,7 @@ def test_build_allowlist_dila_domain_routed_elsewhere_alone_is_kept():
     _two_providers_one_operator_dila_domain(second_declarer=False)
 
     assert _sources_by_uid() == {
-        "idp-a": {"shared.bzh": "routed"},
+        "idp-a": {"shared.bzh": "live"},
         "idp-b": {"shared.bzh": "dila"},
     }
 
@@ -785,8 +805,17 @@ def test_routable_domains_keeps_a_discarded_domain_that_is_live():
     update_proconnect_domains(org, manual=["live.fr"], discarded=["live.fr"])
 
     assert routable_domains(org) == ["live.fr"]
-    # It is still live, so that is what it is reported as.
+    # Being live keeps the discarded domain; its manual bucket outranks "live".
     assert domain_provenances(org, "idp-x") == {"live.fr": "manual"}
+
+
+def test_domain_provenances_reports_a_live_only_domain_as_live():
+    """A domain only the subscription sends has the "live" provenance."""
+    operator = factories.OperatorFactory()
+    service = _proconnect_service("idp-x")
+    org = _active_subscription(service, operator, ["live.fr"])
+
+    assert domain_provenances(org, "idp-x") == {"live.fr": "live"}
 
 
 # --- YAML rendering ----------------------------------------------------------
@@ -807,7 +836,7 @@ def test_render_yaml_matches_the_api_partenaires_format():
                     "siret": SIRET,
                 },
                 {"domain": "m.fr", "source": "manual", "fiche": None, "siret": SIRET},
-                {"domain": "d.fr", "source": "routed", "fiche": None, "siret": None},
+                {"domain": "d.fr", "source": "live", "fiche": None, "siret": None},
             ],
         },
         {"uid": "y", "allowed_attached_email_domains": []},
@@ -831,7 +860,7 @@ def test_render_yaml_matches_the_api_partenaires_format():
         f'        siret: "{SIRET}"\n'
         "        source: manual\n"
         "      - domain: d.fr\n"
-        "        source: routed\n"
+        "        source: live\n"
         '  - uid: "y"\n'
         "    allowed_attached_email_domains: []\n"
     )
@@ -845,7 +874,7 @@ def test_render_yaml_matches_the_api_partenaires_format():
         {"domain": "c.fr", "fiche": FICHE, "source": "dila"},
         {"domain": "b.fr", "fiche": FICHE, "siret": SIRET, "source": "candidate"},
         {"domain": "m.fr", "siret": SIRET, "source": "manual"},
-        {"domain": "d.fr", "source": "routed"},
+        {"domain": "d.fr", "source": "live"},
     ]
 
 
@@ -923,6 +952,20 @@ def test_render_yaml_refuses_an_unknown_source():
         {
             "uid": "x",
             "allowed_attached_email_domains": [{"domain": "a.fr", "source": "DILA"}],
+        }
+    ]
+
+    with pytest.raises(ValueError, match="Unknown allowlist source"):
+        render_proconnect_allowlist_yaml(entries)
+
+
+def test_render_yaml_refuses_a_routed_source():
+    """The route never writes api-partenaires' "routed" (the PR script does): it
+    says "live" or "manual", so the two stay apart."""
+    entries = [
+        {
+            "uid": "x",
+            "allowed_attached_email_domains": [{"domain": "a.fr", "source": "routed"}],
         }
     ]
 
@@ -1198,11 +1241,11 @@ def test_allowlist_api_route_serves_yaml_text_plain():
     assert 'uid: "idp-x"' in body
     parsed = yaml.safe_load(body)["oidc_providers"][0]["allowed_attached_email_domains"]
     assert {item["domain"]: item for item in parsed} == {
-        "sub.fr": {  # live
+        "sub.fr": {
             "domain": "sub.fr",
             "fiche": FICHE,
             "siret": SIRET,
-            "source": "routed",
+            "source": "live",
         },
         "dila.fr": {
             "domain": "dila.fr",
