@@ -15,8 +15,9 @@ The history copies `Metric`, so it is only as good as the scrapes that fill it:
   bulk endpoint (drive). With `"usage_metrics_org_scrape": true` in its config,
   the service's `usage_metrics_endpoint` is requested once per organization with
   an active subscription (`account_type=organization`, `account_id_key=siret`),
-  one second apart. A failing organization is skipped and keeps its stored
-  value. After `MAX_CONSECUTIVE_FAILURES` failures in a row showing the service
+  one second apart. An answer is only stored when every item is about the
+  requested SIRET and has a storable account and values. A failing
+  organization is skipped and keeps its stored value. After `MAX_CONSECUTIVE_FAILURES` failures in a row showing the service
   is unavailable (connection error, timeout, 5xx, 429 or invalid JSON), the
   remaining organizations are skipped too. A 4xx or an invalid item is about one
   organization and does not count. Drive should get a bulk endpoint to replace
@@ -44,7 +45,11 @@ A service opts in with the metric keys to keep in its config:
 
 For each active subscription to the service and each key, it records one row
 `(date, service, organization, key)` with the value and the operator running the
-subscription that day. Rerunning the task on the same day overwrites its rows.
+subscription that day. Rerunning the task on the same day overwrites its rows,
+except that a value recorded earlier that day is kept when `Metric` no longer
+has one. Each service is recorded in its own transaction, holding a lock on the
+service row so two runs cannot interleave. A service that fails is logged and
+the others are still recorded.
 
 An organization-level value is a `Metric` without an account (the service's
 `metrics_endpoint`) or on an account of type `organization` (its
@@ -93,4 +98,4 @@ Storage is in bytes, and a GB is 1000^3 bytes, as in drive and messages.
 `GET /api/v1.0/operators/<operator_id>/usage/?granularity=day|month|year` returns one
 result per period, service and key, summed over the organizations the operator
 ran a subscription for that day. `start`, `end`, `service` and `key` are
-optional. The "Espace convention" page (superusers only for now) reads it.
+optional. The "Espace convention" page reads it.

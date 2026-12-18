@@ -528,13 +528,13 @@
         "tiles": {
           "current_storage": "Stockage actuel",
           "previous_fee": "Coût du mois précédent",
-          "current_fee": "Coût du mois en cours (à date)",
-          "no_fee": "Aucun tarif configuré"
+          "current_fee": "Coût du mois en cours (à date)"
         },
         "chart": {
           "loading": "Chargement…",
           "error": "Impossible de charger l'usage",
           "no_data": "Aucune donnée d'usage pour le moment",
+          "no_fee": "Coût indisponible : un tarif manque pour au moins un service sur la période",
           "storage": "Stockage",
           "fee": "Coût",
           "days": "{{count}} jour(s) de données"

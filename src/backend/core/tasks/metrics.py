@@ -8,7 +8,7 @@ import csv
 import io
 import logging
 import time
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
 
@@ -43,6 +43,10 @@ MAX_CONSECUTIVE_FAILURES = 5
 
 # Metric.value holds 20 digits, 6 of them decimals.
 METRIC_VALUE_LIMIT = Decimal(10) ** 14
+METRIC_VALUE_STEP = Decimal("0.000001")
+
+# The item account keys read by `_resolve_account`, and their Account field.
+ACCOUNT_FIELDS = {"type": "type", "id": "external_id", "email": "email"}
 
 # Items held before they are stored while requesting organizations one by one.
 STORE_BATCH_SIZE = 1000
@@ -197,9 +201,10 @@ def scrape_all_organization_usage_metrics():
     return {"service_results": results, "timestamp": timezone.now().isoformat()}
 
 
-def _check_items(items: List[Dict[str, Any]]) -> None:
-    """Raise ValueError unless every item names its organization and every metric
-    value can be stored in `Metric.value`."""
+def _check_items(items: List[Dict[str, Any]], siret: str) -> None:
+    """Raise ValueError unless every item is about the organization `siret`, has
+    an account that can be stored, and every metric value can be stored in
+    `Metric.value`."""
     for item in items:
         if not isinstance(item, dict):
             raise ValueError(f"Unexpected metrics item of type {type(item).__name__}")
@@ -210,6 +215,9 @@ def _check_items(items: List[Dict[str, Any]]) -> None:
             raise ValueError("Organization identifier is not a string")
         if not any(identifiers):
             raise ValueError("Metrics item without organization identifier")
+        if _extract_org_identifiers(item)[0] != siret:
+            raise ValueError("Metrics item about another organization")
+        _check_account(item.get("account"))
         metrics = item.get("metrics")
         if metrics is None:
             continue
@@ -222,8 +230,32 @@ def _check_items(items: List[Dict[str, Any]]) -> None:
                 number = Decimal(str(value))
             except InvalidOperation as e:
                 raise ValueError(f"Metric {name} is not a number: {value!r}") from e
-            if not number.is_finite() or abs(number) >= METRIC_VALUE_LIMIT:
+            # copy_abs does not round, so it cannot overflow. The value is
+            # stored rounded to its decimals, which can reach the limit.
+            if (
+                not number.is_finite()
+                or number.copy_abs() >= METRIC_VALUE_LIMIT
+                or number.quantize(METRIC_VALUE_STEP, rounding=ROUND_HALF_UP).copy_abs()
+                >= METRIC_VALUE_LIMIT
+            ):
                 raise ValueError(f"Metric {name} is out of range: {value!r}")
+
+
+def _check_account(account: Any) -> None:
+    """Raise ValueError unless the account of an item can be stored."""
+    if account is None:
+        return
+    if not isinstance(account, dict):
+        raise ValueError(f"Unexpected account of type {type(account).__name__}")
+    for key, field in ACCOUNT_FIELDS.items():
+        value = account.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise ValueError(f"Account {key} is not a string")
+        meta = Account._meta  # pylint: disable=protected-access # noqa: SLF001
+        if len(value) > meta.get_field(field).max_length:
+            raise ValueError(f"Account {key} is too long")
 
 
 def scrape_organization_usage_metrics(service: Service) -> Dict[str, Any]:
@@ -279,7 +311,7 @@ def scrape_organization_usage_metrics(service: Service) -> Dict[str, Any]:
             )
             # Checked before joining the batch: one bad item would make the
             # whole batch fail to store.
-            _check_items(fetched)
+            _check_items(fetched, siret)
             items.extend(fetched)
             consecutive_failures = 0
         except (requests.RequestException, ValueError, KeyError) as e:

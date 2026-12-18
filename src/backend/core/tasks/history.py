@@ -10,6 +10,7 @@ import datetime
 import logging
 from decimal import Decimal, InvalidOperation
 
+from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
@@ -61,8 +62,14 @@ def record_metric_history():
     service_results = []
     for service in Service.objects.filter(is_active=True):
         keys = (service.config or {}).get("history_keys") or []
-        if keys:
+        if not keys:
+            continue
+        # One service failing must not cost the others their day.
+        try:
             service_results.append(record_service_metric_history(service, keys, day))
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.exception("Metric history of service %s failed", service)
+            service_results.append({"service": str(service), "status": "error"})
     logger.info("Metric history recorded for %d services", len(service_results))
     return {"date": day.isoformat(), "service_results": service_results}
 
@@ -122,8 +129,12 @@ def _daily_rates(service: Service, operator_ids: set) -> dict:
         if price in (None, ""):
             continue
         try:
-            rates[operator.id] = Decimal(str(price)) * 12 / DAYS_PER_YEAR
+            rate = Decimal(str(price)) * 12 / DAYS_PER_YEAR
         except InvalidOperation:
+            rate = None
+        if rate is not None and rate.is_finite():
+            rates[operator.id] = rate
+        else:
             logger.error(
                 "Invalid %s for service %s and operator %s",
                 PRICE_CONFIG_KEY,
@@ -133,6 +144,7 @@ def _daily_rates(service: Service, operator_ids: set) -> dict:
     return rates
 
 
+@transaction.atomic
 def record_service_metric_history(
     service: Service, keys: list[str], day: datetime.date
 ) -> dict:
@@ -152,8 +164,11 @@ def record_service_metric_history(
     subscription was transferred meanwhile, the date is unknown and the current
     operator is not assumed to have run it. Their fee follows that operator.
 
-    Rerunning for the same day overwrites its rows.
+    Rerunning for the same day overwrites its rows, but keeps a value recorded
+    earlier that day when Metric no longer has one. Runs for the same service
+    are serialized, so an older run cannot overwrite a newer one.
     """
+    Service.objects.select_for_update().get(pk=service.pk)
     operators = dict(
         ServiceSubscription.objects.filter(service=service, is_active=True).values_list(
             "organization_id", "operator_id"
@@ -161,6 +176,12 @@ def record_service_metric_history(
     )
     current = _current_values(service, keys)
     previous = _previous_values(service, keys, day)
+    recorded_today = {
+        (organization_id, key): (value, is_carried)
+        for organization_id, key, value, is_carried in MetricHistory.objects.filter(
+            service=service, key__in=keys, date=day
+        ).values_list("organization_id", "key", "value", "is_carried")
+    }
     rates = _daily_rates(
         service,
         set(operators.values())
@@ -193,6 +214,9 @@ def record_service_metric_history(
                 add_row(
                     organization_id, key, day, value, measured_on < day, operator_id
                 )
+            elif (organization_id, key) in recorded_today:
+                value, is_carried = recorded_today[(organization_id, key)]
+                add_row(organization_id, key, day, value, is_carried, operator_id)
             elif last:
                 add_row(organization_id, key, day, last[1], True, operator_id)
             else:

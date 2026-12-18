@@ -3,6 +3,8 @@
 import datetime
 from decimal import Decimal
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 import pytest
@@ -188,6 +190,25 @@ def test_missing_metric_carries_the_previous_day():
     assert _rows(service) == {
         (organization.id, yesterday): (Decimal(700), False),
         (organization.id, TODAY): (Decimal(700), True),
+    }
+
+
+def test_rerun_without_metric_keeps_the_value_recorded_today():
+    """A value measured earlier today is not replaced by yesterday's."""
+    service = factories.ServiceFactory()
+    operator = factories.OperatorFactory()
+    organization = _subscribed(service, operator)
+    yesterday = TODAY - datetime.timedelta(days=1)
+    _history(service, organization, yesterday, 700, operator)
+    _metric(service, organization, 900)
+    record_service_metric_history(service, KEYS, TODAY)
+
+    models.Metric.objects.all().delete()
+    record_service_metric_history(service, KEYS, TODAY)
+
+    assert _rows(service) == {
+        (organization.id, yesterday): (Decimal(700), False),
+        (organization.id, TODAY): (Decimal(900), False),
     }
 
 
@@ -396,7 +417,15 @@ def test_operator_config_override_replaces_the_price():
     }
 
 
-@pytest.mark.parametrize("config", [{}, {"price_eur_per_gb_month": "free"}])
+@pytest.mark.parametrize(
+    "config",
+    [
+        {},
+        {"price_eur_per_gb_month": "free"},
+        {"price_eur_per_gb_month": "NaN"},
+        {"price_eur_per_gb_month": "Infinity"},
+    ],
+)
 def test_no_valid_price_leaves_the_fee_empty(config):
     """Without a usable price the usage is still recorded, with no fee."""
     service = factories.ServiceFactory(config=config)
@@ -457,3 +486,46 @@ def test_task_only_records_services_with_history_keys():
     assert list(models.MetricHistory.objects.values_list("service", flat=True)) == [
         with_keys.id
     ]
+
+
+def test_a_failing_service_does_not_stop_the_others(monkeypatch):
+    """Each service is recorded on its own: an error is reported and skipped."""
+    failing = factories.ServiceFactory(config={"history_keys": KEYS})
+    working = factories.ServiceFactory(config={"history_keys": KEYS})
+    for service in (failing, working):
+        _metric(service, _subscribed(service), 100, on=timezone.localdate())
+    record = record_service_metric_history
+
+    def record_or_fail(service, keys, day):
+        if service == failing:
+            raise RuntimeError("boom")
+        return record(service, keys, day)
+
+    monkeypatch.setattr(
+        "core.tasks.history.record_service_metric_history", record_or_fail
+    )
+
+    result = record_metric_history()
+
+    assert {row["service"]: row.get("status") for row in result["service_results"]} == {
+        str(failing): "error",
+        str(working): None,
+    }
+    assert list(models.MetricHistory.objects.values_list("service", flat=True)) == [
+        working.id
+    ]
+
+
+def test_runs_for_a_service_are_serialized():
+    """The service row is locked, so a run cannot overwrite a newer one."""
+    service = factories.ServiceFactory()
+    _metric(service, _subscribed(service), 100)
+
+    with CaptureQueriesContext(connection) as queries:
+        record_service_metric_history(service, KEYS, TODAY)
+
+    assert any(
+        "FOR UPDATE" in query["sql"]
+        and f'FROM "{models.Service._meta.db_table}"' in query["sql"]
+        for query in queries.captured_queries
+    )

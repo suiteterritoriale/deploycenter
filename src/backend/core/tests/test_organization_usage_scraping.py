@@ -125,7 +125,9 @@ def test_a_failing_organization_does_not_stop_the_others():
 
 
 @responses.activate
-@pytest.mark.parametrize("bad_value", ["lots", 10**20, "NaN"])
+@pytest.mark.parametrize(
+    "bad_value", ["lots", 10**20, "NaN", "1e1000000", "99999999999999.9999995"]
+)
 def test_an_organization_with_an_unstorable_value_is_counted_as_failed(bad_value):
     """It joins no batch: the others, before and after it, are still stored."""
     service = _service()
@@ -184,6 +186,98 @@ def test_a_malformed_response_is_counted_as_failed(body):
     assert list(models.Metric.objects.values_list("organization_id", flat=True)) == [
         working.id
     ]
+
+
+@responses.activate
+@pytest.mark.parametrize(
+    "account",
+    [
+        "oops",
+        ["organization"],
+        {"type": ["organization"]},
+        {"type": "organization", "id": 12},
+        {"type": "user", "id": "1", "email": 5},
+        {"type": "x" * 51, "id": "1"},
+        {"type": "user", "id": "x" * 256},
+    ],
+)
+def test_an_invalid_account_is_counted_as_failed(account):
+    """It joins no batch: the organizations after it are still stored."""
+    service = _service()
+    _subscribe(service, "11111111111111")
+    working = _subscribe(service, "22222222222222")
+    responses.get(
+        ENDPOINT,
+        json={
+            "count": 1,
+            "results": [
+                {
+                    "siret": "11111111111111",
+                    "account": account,
+                    "metrics": {"storage_used": 1000},
+                }
+            ],
+        },
+        match=[
+            matchers.query_param_matcher(
+                {"account_id_value": "11111111111111"}, strict_match=False
+            )
+        ],
+    )
+    _mock_organization("22222222222222", 2000)
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert result["failed"] == 1
+    assert list(models.Metric.objects.values_list("organization_id", flat=True)) == [
+        working.id
+    ]
+
+
+@responses.activate
+def test_an_answer_about_another_organization_is_rejected():
+    """The values are only stored for the organization requested."""
+    service = _service()
+    _subscribe(service, "11111111111111")
+    other = _subscribe(service, "22222222222222")
+    responses.get(
+        ENDPOINT,
+        json={
+            "count": 1,
+            "results": [
+                {
+                    "siret": "22222222222222",
+                    "account": {"type": "organization"},
+                    "metrics": {"storage_used": 1000},
+                }
+            ],
+        },
+        match=[
+            matchers.query_param_matcher(
+                {"account_id_value": "11111111111111"}, strict_match=False
+            )
+        ],
+    )
+    _mock_organization("22222222222222", 2000)
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert result["failed"] == 1
+    assert models.Metric.objects.get().organization == other
+    assert models.Metric.objects.get().value == 2000
+
+
+@responses.activate
+def test_the_largest_storable_value_is_accepted():
+    """The limit applies after rounding to the stored decimals."""
+    service = _service()
+    _subscribe(service, "11111111111111")
+    _mock_organization("11111111111111", "99999999999999.999999")
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert result["failed"] == 0
+    assert str(models.Metric.objects.get().value) == "99999999999999.999999"
 
 
 @responses.activate

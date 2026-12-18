@@ -196,7 +196,7 @@ export default function ConventionPage() {
       return t("convention.chart.no_data");
     }
     if (unit === "eur" && !hasFee) {
-      return t("convention.tiles.no_fee");
+      return t("convention.chart.no_fee");
     }
 
     const axes = (
