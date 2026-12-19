@@ -2,6 +2,8 @@
 Lagaufre API endpoint for retrieving services with subscription status for organizations.
 """
 
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
@@ -23,6 +25,13 @@ class LagaufreViewSet(viewsets.ViewSet):
 
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("operator", OpenApiTypes.UUID, required=True),
+            serializers.OrganizationIdentifierSerializer,
+        ],
+        responses=OpenApiTypes.OBJECT,
+    )
     @action(
         detail=False,
         methods=["get"],

@@ -27,6 +27,9 @@
                 ],
                 "security": [
                     {
+                        "operatorApiKey": []
+                    },
+                    {
                         "cookieAuth": []
                     }
                 ],
@@ -71,6 +74,9 @@
                     }
                 },
                 "security": [
+                    {
+                        "operatorApiKey": []
+                    },
                     {
                         "cookieAuth": []
                     }
@@ -117,6 +123,9 @@
                 },
                 "security": [
                     {
+                        "operatorApiKey": []
+                    },
+                    {
                         "cookieAuth": []
                     }
                 ],
@@ -153,6 +162,9 @@
                 ],
                 "security": [
                     {
+                        "operatorApiKey": []
+                    },
+                    {
                         "cookieAuth": []
                     }
                 ],
@@ -182,7 +194,7 @@
                         "in": "path",
                         "name": "service_id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         },
                         "required": true
                     }
@@ -194,12 +206,15 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/PatchedAccountRequest"
+                                "$ref": "#/components/schemas/PatchedAccountServiceLinkUpdateRequest"
                             }
                         }
                     }
                 },
                 "security": [
+                    {
+                        "operatorApiKey": []
+                    },
                     {
                         "cookieAuth": []
                     }
@@ -209,7 +224,7 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/Account"
+                                    "$ref": "#/components/schemas/AccountServiceLink"
                                 }
                             }
                         },
@@ -290,8 +305,61 @@
         },
         "/api/v1.0/entitlements/": {
             "get": {
-                "operationId": "entitlements_retrieve",
+                "operationId": "entitlements_resolve",
                 "description": "Get entitlements.",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "account_email",
+                        "schema": {
+                            "type": "string",
+                            "format": "email",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "account_id",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "account_type",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "idp_id",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "service_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "siret",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "required": true
+                    }
+                ],
                 "tags": [
                     "entitlements"
                 ],
@@ -302,13 +370,74 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "No response body"
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "additionalProperties": {}
+                                }
+                            }
+                        },
+                        "description": ""
                     }
                 }
             },
             "post": {
                 "operationId": "entitlements_create",
-                "description": "Get entitlements, exactly like GET (same query params, same response).\n\nAdditionally accepts an optional JSON body:\n{\"usage_metrics\": [<items in the usage_metrics_endpoint format>]}\nPushed items are stored as if they had been scraped, and suppress the\nHTTP scrape back to the service for each account type they cover\n(the query param account_type and/or \"organization\"). Scopes not\ncovered by the body are still scraped as usual.",
+                "description": "Get entitlements, exactly like GET (same query params, same response).\n\nAdditionally accepts an optional JSON body:\n{\"usage_metrics\": [<items in the usage_metrics_endpoint format>]}\nItems must carry the queried siret, the others are ignored.\nPushed items are stored as if they had been scraped, and suppress the\nHTTP scrape back to the service for each account type they cover\n(the query param account_type and/or \"organization\"). Scopes not\ncovered by the body are still scraped as usual.",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "account_email",
+                        "schema": {
+                            "type": "string",
+                            "format": "email",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "account_id",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "account_type",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "idp_id",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "service_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "siret",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "required": true
+                    }
+                ],
                 "tags": [
                     "entitlements"
                 ],
@@ -335,7 +464,7 @@
         },
         "/api/v1.0/entitlements/{id}/": {
             "get": {
-                "operationId": "entitlements_retrieve_2",
+                "operationId": "entitlements_retrieve",
                 "description": "ViewSet for SubscriptionEntitlement model.\n\nGET /api/v1.0/entitlements/<entitlement_id>/\n    Get the entitlement for the given entitlement id.\n\nPATCH /api/v1.0/entitlements/<entitlement_id>/\n    Partially update the entitlement for the given entitlement id.",
                 "parameters": [
                     {
@@ -465,6 +594,41 @@
             "get": {
                 "operationId": "lagaufre_services_retrieve",
                 "description": "Return a list of services with their subscription status for an organization.\n\nQuery parameters:\n- operator: Operator ID (required)\n- siret: SIRET code (14 digits, optional)\n- siren: SIREN code (9 digits, optional)\n- insee: INSEE code (5 digits, optional)\n\nIf no organization identifier is provided, returns all services without\nsubscription information (organization-less mode).\n\nReturns services ordered by subscription status (subscribed first) when\norganization is provided, or by name when no organization is provided.",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "insee",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "INSEE code (5 digits)"
+                    },
+                    {
+                        "in": "query",
+                        "name": "operator",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "siren",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "SIREN code (9 digits)"
+                    },
+                    {
+                        "in": "query",
+                        "name": "siret",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "SIRET code (14 digits)"
+                    }
+                ],
                 "tags": [
                     "lagaufre"
                 ],
@@ -476,7 +640,15 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "No response body"
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "additionalProperties": {}
+                                }
+                            }
+                        },
+                        "description": ""
                     }
                 }
             }
@@ -485,12 +657,36 @@
             "get": {
                 "operationId": "metrics_subscriptions_by_service_retrieve",
                 "description": "List distinct SIRETs with active subscriptions for a service.",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "service_id",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "service_type",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    }
+                ],
                 "tags": [
                     "metrics"
                 ],
                 "responses": {
                     "200": {
-                        "description": "No response body"
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SubscriptionsByServiceResponse"
+                                }
+                            }
+                        },
+                        "description": ""
                     }
                 }
             }
@@ -504,7 +700,7 @@
                         "name": "page",
                         "required": false,
                         "in": "query",
-                        "description": "A page number within the paginated result set.",
+                        "description": "Un numéro de page de l'ensemble des résultats.",
                         "schema": {
                             "type": "integer"
                         }
@@ -513,7 +709,7 @@
                         "name": "page_size",
                         "required": false,
                         "in": "query",
-                        "description": "Number of results to return per page.",
+                        "description": "Nombre de résultats à retourner par page.",
                         "schema": {
                             "type": "integer"
                         }
@@ -523,6 +719,9 @@
                     "operators"
                 ],
                 "security": [
+                    {
+                        "operatorApiKey": []
+                    },
                     {
                         "cookieAuth": []
                     }
@@ -672,15 +871,108 @@
         },
         "/api/v1.0/operators/{operator_id}/metrics/": {
             "get": {
-                "operationId": "operators_metrics_retrieve",
+                "operationId": "operators_metrics_list",
                 "description": "List metrics with filtering and optional aggregation.",
                 "parameters": [
+                    {
+                        "in": "query",
+                        "name": "account_type",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "accounts",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "agg",
+                        "schema": {
+                            "enum": [
+                                "sum",
+                                "avg",
+                                ""
+                            ],
+                            "type": "string"
+                        },
+                        "description": "* `sum` - sum\n* `avg` - avg"
+                    },
+                    {
+                        "in": "query",
+                        "name": "group_by",
+                        "schema": {
+                            "enum": [
+                                "organization",
+                                ""
+                            ],
+                            "type": "string"
+                        },
+                        "description": "* `organization` - organization"
+                    },
+                    {
+                        "in": "query",
+                        "name": "key",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "required": true
+                    },
                     {
                         "in": "path",
                         "name": "operator_id",
                         "schema": {
                             "type": "string",
                             "pattern": "^[0-9a-z-]*$"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "order_by",
+                        "schema": {
+                            "enum": [
+                                "organization",
+                                "value",
+                                "-value",
+                                ""
+                            ],
+                            "type": "string"
+                        },
+                        "description": "* `organization` - organization\n* `value` - value\n* `-value` - -value"
+                    },
+                    {
+                        "in": "query",
+                        "name": "organizations",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "page",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "page_size",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "service",
+                        "schema": {
+                            "type": "integer"
                         },
                         "required": true
                     }
@@ -690,12 +982,22 @@
                 ],
                 "security": [
                     {
+                        "operatorApiKey": []
+                    },
+                    {
                         "cookieAuth": []
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "No response body"
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/OperatorMetrics"
+                                }
+                            }
+                        },
+                        "description": ""
                     }
                 }
             }
@@ -713,6 +1015,13 @@
                             "pattern": "^[0-9a-z-]*$"
                         },
                         "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "service",
+                        "schema": {
+                            "type": "integer"
+                        }
                     }
                 ],
                 "tags": [
@@ -720,12 +1029,22 @@
                 ],
                 "security": [
                     {
+                        "operatorApiKey": []
+                    },
+                    {
                         "cookieAuth": []
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "No response body"
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MetricKeyList"
+                                }
+                            }
+                        },
+                        "description": ""
                     }
                 }
             }
@@ -748,7 +1067,7 @@
                         "name": "ordering",
                         "required": false,
                         "in": "query",
-                        "description": "Which field to use when ordering the results.",
+                        "description": "Quel champ utiliser pour classer les résultats.",
                         "schema": {
                             "type": "string"
                         }
@@ -757,9 +1076,47 @@
                         "name": "page",
                         "required": false,
                         "in": "query",
-                        "description": "A page number within the paginated result set.",
+                        "description": "Un numéro de page de l'ensemble des résultats.",
                         "schema": {
                             "type": "integer"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "rpnt",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "!1.a",
+                                "!2.a",
+                                "!a",
+                                "1.a",
+                                "2.a",
+                                "a"
+                            ]
+                        },
+                        "description": "An RPNT criterion, \"!\" prefix for its negative."
+                    },
+                    {
+                        "in": "query",
+                        "name": "search",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "service",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "Only the organizations with an active subscription of the operator to this service."
+                    },
+                    {
+                        "in": "query",
+                        "name": "type",
+                        "schema": {
+                            "type": "string"
                         }
                     }
                 ],
@@ -767,6 +1124,9 @@
                     "operators"
                 ],
                 "security": [
+                    {
+                        "operatorApiKey": []
+                    },
                     {
                         "cookieAuth": []
                     }
@@ -803,7 +1163,7 @@
                         "name": "ordering",
                         "required": false,
                         "in": "query",
-                        "description": "Which field to use when ordering the results.",
+                        "description": "Quel champ utiliser pour classer les résultats.",
                         "schema": {
                             "type": "string"
                         }
@@ -821,7 +1181,7 @@
                         "name": "page",
                         "required": false,
                         "in": "query",
-                        "description": "A page number within the paginated result set.",
+                        "description": "Un numéro de page de l'ensemble des résultats.",
                         "schema": {
                             "type": "integer"
                         }
@@ -837,7 +1197,7 @@
                         "name": "search",
                         "required": false,
                         "in": "query",
-                        "description": "A search term.",
+                        "description": "Un terme de recherche.",
                         "schema": {
                             "type": "string"
                         }
@@ -854,6 +1214,9 @@
                     "operators"
                 ],
                 "security": [
+                    {
+                        "operatorApiKey": []
+                    },
                     {
                         "cookieAuth": []
                     }
@@ -907,6 +1270,9 @@
                     }
                 },
                 "security": [
+                    {
+                        "operatorApiKey": []
+                    },
                     {
                         "cookieAuth": []
                     }
@@ -964,6 +1330,9 @@
                 },
                 "security": [
                     {
+                        "operatorApiKey": []
+                    },
+                    {
                         "cookieAuth": []
                     }
                 ],
@@ -1008,7 +1377,16 @@
                         "name": "page",
                         "required": false,
                         "in": "query",
-                        "description": "A page number within the paginated result set.",
+                        "description": "Un numéro de page de l'ensemble des résultats.",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "page_size",
+                        "required": false,
+                        "in": "query",
+                        "description": "Nombre de résultats à retourner par page.",
                         "schema": {
                             "type": "integer"
                         }
@@ -1018,6 +1396,12 @@
                     "operators"
                 ],
                 "security": [
+                    {
+                        "operatorApiKey": []
+                    },
+                    {
+                        "serviceApiKey": []
+                    },
                     {
                         "cookieAuth": []
                     }
@@ -1074,6 +1458,12 @@
                 ],
                 "security": [
                     {
+                        "operatorApiKey": []
+                    },
+                    {
+                        "serviceApiKey": []
+                    },
+                    {
                         "cookieAuth": []
                     }
                 ],
@@ -1118,8 +1508,7 @@
                         "in": "path",
                         "name": "service_id",
                         "schema": {
-                            "type": "string",
-                            "pattern": "^[0-9a-z-]*$"
+                            "type": "integer"
                         },
                         "required": true
                     }
@@ -1128,6 +1517,12 @@
                     "operators"
                 ],
                 "security": [
+                    {
+                        "operatorApiKey": []
+                    },
+                    {
+                        "serviceApiKey": []
+                    },
                     {
                         "cookieAuth": []
                     }
@@ -1171,8 +1566,7 @@
                         "in": "path",
                         "name": "service_id",
                         "schema": {
-                            "type": "string",
-                            "pattern": "^[0-9a-z-]*$"
+                            "type": "integer"
                         },
                         "required": true
                     }
@@ -1190,6 +1584,12 @@
                     }
                 },
                 "security": [
+                    {
+                        "operatorApiKey": []
+                    },
+                    {
+                        "serviceApiKey": []
+                    },
                     {
                         "cookieAuth": []
                     }
@@ -1233,8 +1633,7 @@
                         "in": "path",
                         "name": "service_id",
                         "schema": {
-                            "type": "string",
-                            "pattern": "^[0-9a-z-]*$"
+                            "type": "integer"
                         },
                         "required": true
                     }
@@ -1244,12 +1643,78 @@
                 ],
                 "security": [
                     {
+                        "operatorApiKey": []
+                    },
+                    {
+                        "serviceApiKey": []
+                    },
+                    {
                         "cookieAuth": []
                     }
                 ],
                 "responses": {
                     "204": {
                         "description": "No response body"
+                    }
+                }
+            }
+        },
+        "/api/v1.0/operators/{operator_id}/organizations/{organization_id}/services/{service_id}/subscription/change-operator/": {
+            "post": {
+                "operationId": "operators_organizations_services_subscription_change_operator_create",
+                "description": "Reassign the subscription of another operator to the operator in the URL.\n\nOnly a superuser, or a user who is an admin of both operators (the one in the\nURL and the current holder), may do it: operators never act on a subscription\nthey do not own, and API keys cannot do it. When the holder's config for the\nservice has ``allow_all_transfers``, an admin of the operator in the URL is\nenough. Either way the organization must be in the scope of the operator in\nthe URL (checked by the viewset's permission). The state, metadata and entitlements are left as they are, but the\nsubscription is saved (and validated) as one of the new operator: an active\none that operator may not activate (population limit) is refused with a 400,\nand the new operator's webhooks and service config now apply to it. The\nprevious operator gets no event.\n\nThe move is recorded in the organization's admin history.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "operator_id",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-z-]*$"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "organization_id",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-z-]*$"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "service_id",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "operators"
+                ],
+                "security": [
+                    {
+                        "operatorApiKey": []
+                    },
+                    {
+                        "serviceApiKey": []
+                    },
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ServiceSubscription"
+                                }
+                            }
+                        },
+                        "description": ""
                     }
                 }
             }
@@ -1303,7 +1768,7 @@
                         "name": "page",
                         "required": false,
                         "in": "query",
-                        "description": "A page number within the paginated result set.",
+                        "description": "Un numéro de page de l'ensemble des résultats.",
                         "schema": {
                             "type": "integer"
                         }
@@ -1312,8 +1777,7 @@
                         "in": "path",
                         "name": "service_id",
                         "schema": {
-                            "type": "string",
-                            "pattern": "^[0-9a-z-]*$"
+                            "type": "integer"
                         },
                         "required": true
                     },
@@ -1330,6 +1794,12 @@
                 ],
                 "security": [
                     {
+                        "operatorApiKey": []
+                    },
+                    {
+                        "serviceApiKey": []
+                    },
+                    {
                         "cookieAuth": []
                     }
                 ],
@@ -1339,61 +1809,6 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/PaginatedEntitlementList"
-                                }
-                            }
-                        },
-                        "description": ""
-                    }
-                }
-            }
-        },
-        "/api/v1.0/operators/{operator_id}/organizations/{organization_id}/services/{service_id}/subscription/change-operator/": {
-            "post": {
-                "operationId": "operators_organizations_services_subscription_change_operator_create",
-                "description": "Reassign the subscription of another operator to the operator in the URL.\n\nSuperusers only: operators never act on a subscription they do not own.\nThe state, metadata and entitlements are left as they are, but the\nsubscription is saved (and validated) as one of the new operator: an active\none that operator may not activate (population limit) is refused with a 400,\nand the new operator's webhooks and service config now apply to it. The\nprevious operator gets no event.\n\nThe move is recorded in the organization's admin history.",
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "operator_id",
-                        "schema": {
-                            "type": "string",
-                            "pattern": "^[0-9a-z-]*$"
-                        },
-                        "required": true
-                    },
-                    {
-                        "in": "path",
-                        "name": "organization_id",
-                        "schema": {
-                            "type": "string",
-                            "pattern": "^[0-9a-z-]*$"
-                        },
-                        "required": true
-                    },
-                    {
-                        "in": "path",
-                        "name": "service_id",
-                        "schema": {
-                            "type": "string",
-                            "pattern": "^[0-9a-z-]*$"
-                        },
-                        "required": true
-                    }
-                ],
-                "tags": [
-                    "operators"
-                ],
-                "security": [
-                    {
-                        "cookieAuth": []
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ServiceSubscription"
                                 }
                             }
                         },
@@ -1431,6 +1846,9 @@
                     "operators"
                 ],
                 "security": [
+                    {
+                        "operatorApiKey": []
+                    },
                     {
                         "cookieAuth": []
                     }
@@ -1477,7 +1895,19 @@
                 "tags": [
                     "operators"
                 ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PatchedOperatorRoleRequest"
+                            }
+                        }
+                    }
+                },
                 "security": [
+                    {
+                        "operatorApiKey": []
+                    },
                     {
                         "cookieAuth": []
                     }
@@ -1487,7 +1917,7 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/Organization"
+                                    "$ref": "#/components/schemas/OperatorRole"
                                 }
                             }
                         },
@@ -1535,6 +1965,9 @@
                 },
                 "security": [
                     {
+                        "operatorApiKey": []
+                    },
+                    {
                         "cookieAuth": []
                     }
                 ],
@@ -1544,6 +1977,92 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/ProConnectDomains"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/api/v1.0/operators/{operator_id}/usage/": {
+            "get": {
+                "operationId": "operators_usage_retrieve",
+                "description": "List the usage of the operator over the period.",
+                "parameters": [
+                    {
+                        "in": "query",
+                        "name": "end",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "granularity",
+                        "schema": {
+                            "enum": [
+                                "day",
+                                "month",
+                                "year"
+                            ],
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "description": "* `day` - day\n* `month` - month\n* `year` - year",
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "key",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "operator_id",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-z-]*$"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "service",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "start",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    }
+                ],
+                "tags": [
+                    "operators"
+                ],
+                "security": [
+                    {
+                        "operatorApiKey": []
+                    },
+                    {
+                        "cookieAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Usage"
                                 }
                             }
                         },
@@ -1572,6 +2091,9 @@
                     "operators"
                 ],
                 "security": [
+                    {
+                        "operatorApiKey": []
+                    },
                     {
                         "cookieAuth": []
                     }
@@ -1611,6 +2133,9 @@
                 ],
                 "security": [
                     {
+                        "operatorApiKey": []
+                    },
+                    {
                         "cookieAuth": []
                     }
                 ],
@@ -1619,7 +2144,7 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/Operator"
+                                    "$ref": "#/components/schemas/ServiceLightList"
                                 }
                             }
                         },
@@ -1645,29 +2170,9 @@
                 }
             }
         },
-        "/api/v1.0/servicelogo/": {
-            "get": {
-                "operationId": "servicelogo_retrieve",
-                "description": "Public ViewSet for serving service logos as SVG files.",
-                "tags": [
-                    "servicelogo"
-                ],
-                "security": [
-                    {
-                        "cookieAuth": []
-                    },
-                    {}
-                ],
-                "responses": {
-                    "200": {
-                        "description": "No response body"
-                    }
-                }
-            }
-        },
         "/api/v1.0/servicelogo/{id}/": {
             "get": {
-                "operationId": "servicelogo_retrieve_2",
+                "operationId": "servicelogo_retrieve",
                 "description": "Serve the service logo as an SVG file with proper headers.",
                 "parameters": [
                     {
@@ -1691,7 +2196,15 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "No response body"
+                        "content": {
+                            "image/svg+xml": {
+                                "schema": {
+                                    "type": "string",
+                                    "format": "binary"
+                                }
+                            }
+                        },
+                        "description": ""
                     }
                 }
             }
@@ -1828,10 +2341,18 @@
                         "description": "primary key for the record as UUID"
                     },
                     "email": {
-                        "type": "string",
-                        "format": "email",
                         "description": "Email address of the account",
-                        "maxLength": 255
+                        "oneOf": [
+                            {
+                                "type": "string",
+                                "format": "email",
+                                "maxLength": 255
+                            },
+                            {
+                                "type": "string",
+                                "maxLength": 0
+                            }
+                        ]
                     },
                     "external_id": {
                         "type": "string",
@@ -1852,7 +2373,10 @@
                         }
                     },
                     "service_links": {
-                        "type": "string",
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/AccountServiceLink"
+                        },
                         "readOnly": true
                     }
                 },
@@ -1866,10 +2390,18 @@
                 "description": "Serialize accounts.",
                 "properties": {
                     "email": {
-                        "type": "string",
-                        "format": "email",
                         "description": "Email address of the account",
-                        "maxLength": 255
+                        "oneOf": [
+                            {
+                                "type": "string",
+                                "format": "email",
+                                "maxLength": 255
+                            },
+                            {
+                                "type": "string",
+                                "maxLength": 0
+                            }
+                        ]
                     },
                     "external_id": {
                         "type": "string",
@@ -1891,6 +2423,65 @@
                         }
                     }
                 }
+            },
+            "AccountServiceLink": {
+                "type": "object",
+                "description": "The roles of an account on one service, by role name.\nDocumentation/schema only.",
+                "properties": {
+                    "roles": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/AccountServiceLinkRole"
+                        }
+                    },
+                    "service": {
+                        "$ref": "#/components/schemas/ServiceLight"
+                    }
+                },
+                "required": [
+                    "roles",
+                    "service"
+                ]
+            },
+            "AccountServiceLinkRole": {
+                "type": "object",
+                "description": "One service role of an account. Documentation/schema only.",
+                "properties": {
+                    "scope": {
+                        "$ref": "#/components/schemas/RoleScope"
+                    }
+                },
+                "required": [
+                    "scope"
+                ]
+            },
+            "AccountServiceLinkRoleInputRequest": {
+                "type": "object",
+                "description": "One service role to set on an account. Documentation/schema only.",
+                "properties": {
+                    "scope": {
+                        "$ref": "#/components/schemas/RoleScopeRequest"
+                    }
+                }
+            },
+            "ActivationBlockedReasonEnum": {
+                "enum": [
+                    "missing_required_services",
+                    "population_limit_exceeded"
+                ],
+                "type": "string",
+                "description": "* `missing_required_services` - missing_required_services\n* `population_limit_exceeded` - population_limit_exceeded"
+            },
+            "AddOrganizationStatusEnum": {
+                "enum": [
+                    "new",
+                    "existing",
+                    "outside_scope",
+                    "not_found",
+                    "invalid"
+                ],
+                "type": "string",
+                "description": "* `new` - new\n* `existing` - existing\n* `outside_scope` - outside_scope\n* `not_found` - not_found\n* `invalid` - invalid"
             },
             "AddOrganizationsRequest": {
                 "type": "object",
@@ -1929,6 +2520,70 @@
                     "created"
                 ]
             },
+            "AggregatedMetric": {
+                "type": "object",
+                "description": "Serialize aggregated metric result.",
+                "properties": {
+                    "key": {
+                        "type": "string",
+                        "description": "Metric key"
+                    },
+                    "service_id": {
+                        "type": "integer",
+                        "description": "Service ID"
+                    },
+                    "aggregation": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/AggregationEnum"
+                            }
+                        ],
+                        "description": "Aggregation type applied\n\n* `sum` - sum\n* `avg` - avg"
+                    },
+                    "value": {
+                        "type": "string",
+                        "format": "decimal",
+                        "description": "Aggregated value"
+                    },
+                    "count": {
+                        "type": "integer",
+                        "description": "Number of metrics aggregated"
+                    }
+                },
+                "required": [
+                    "aggregation",
+                    "count",
+                    "key",
+                    "service_id",
+                    "value"
+                ]
+            },
+            "AggregationEnum": {
+                "enum": [
+                    "sum",
+                    "avg"
+                ],
+                "type": "string",
+                "description": "* `sum` - sum\n* `avg` - avg"
+            },
+            "AutoAdminEnum": {
+                "enum": [
+                    "all",
+                    "manual"
+                ],
+                "type": "string",
+                "description": "* `all` - all\n* `manual` - manual"
+            },
+            "BalChannelEnum": {
+                "enum": [
+                    "channel_api_depot",
+                    "channel_moissonneur",
+                    "channel_mesadresses",
+                    "channel_formulaire"
+                ],
+                "type": "string",
+                "description": "* `channel_api_depot` - channel_api_depot\n* `channel_moissonneur` - channel_moissonneur\n* `channel_mesadresses` - channel_mesadresses\n* `channel_formulaire` - channel_formulaire"
+            },
             "DomainCheck": {
                 "type": "object",
                 "description": "The domains check payload. Documentation/schema only.",
@@ -1942,7 +2597,7 @@
                     "modes_with_target": {
                         "type": "array",
                         "items": {
-                            "type": "string"
+                            "$ref": "#/components/schemas/WebsiteModeEnum"
                         }
                     },
                     "results": {
@@ -1987,11 +2642,11 @@
                     "allowed_modes": {
                         "type": "array",
                         "items": {
-                            "type": "string"
+                            "$ref": "#/components/schemas/WebsiteModeEnum"
                         }
                     },
                     "default_mode": {
-                        "type": "string"
+                        "$ref": "#/components/schemas/WebsiteModeEnum"
                     }
                 },
                 "required": [
@@ -2104,6 +2759,39 @@
                     "value"
                 ]
             },
+            "DomainWebsite": {
+                "type": "object",
+                "description": "What serves a domain's website. Documentation/schema only.",
+                "properties": {
+                    "mode": {
+                        "$ref": "#/components/schemas/WebsiteModeEnum"
+                    },
+                    "target": {
+                        "type": "string",
+                        "description": "An IPv4 address for dns_a, a domain name for dns_cname, an https url for the redirections."
+                    }
+                },
+                "required": [
+                    "mode"
+                ]
+            },
+            "DomainWebsiteRequest": {
+                "type": "object",
+                "description": "What serves a domain's website. Documentation/schema only.",
+                "properties": {
+                    "mode": {
+                        "$ref": "#/components/schemas/WebsiteModeEnum"
+                    },
+                    "target": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "An IPv4 address for dns_a, a domain name for dns_cname, an https url for the redirections."
+                    }
+                },
+                "required": [
+                    "mode"
+                ]
+            },
             "Entitlement": {
                 "type": "object",
                 "description": "Serialize entitlements.",
@@ -2115,14 +2803,20 @@
                         "description": "primary key for the record as UUID"
                     },
                     "type": {
-                        "type": "string",
-                        "readOnly": true,
-                        "description": "Type of entitlement"
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/EntitlementTypeEnum"
+                            }
+                        ],
+                        "readOnly": true
                     },
                     "config": {
-                        "nullable": true,
-                        "title": "Configuration",
-                        "description": "Base configuration data for metrics scraping and service operation"
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/EntitlementConfig"
+                            }
+                        ],
+                        "nullable": true
                     },
                     "account_type": {
                         "type": "string",
@@ -2141,6 +2835,16 @@
                     "type"
                 ]
             },
+            "EntitlementConfig": {
+                "type": "object",
+                "description": "The keys of Entitlement.config. Documentation/schema only.",
+                "properties": {
+                    "max_storage": {
+                        "type": "integer",
+                        "description": "In bytes."
+                    }
+                }
+            },
             "EntitlementConfigInput": {
                 "type": "object",
                 "description": "Serializer for entitlement config input when creating/updating subscriptions.\n\nThis is a read-only serializer used only for validation of entitlement config input.",
@@ -2152,8 +2856,7 @@
                         "type": "string"
                     },
                     "config": {
-                        "type": "object",
-                        "additionalProperties": {}
+                        "$ref": "#/components/schemas/EntitlementConfig"
                     }
                 },
                 "required": [
@@ -2175,8 +2878,37 @@
                         "minLength": 1
                     },
                     "config": {
-                        "type": "object",
-                        "additionalProperties": {}
+                        "$ref": "#/components/schemas/EntitlementConfigRequest"
+                    }
+                },
+                "required": [
+                    "account_type",
+                    "config",
+                    "type"
+                ]
+            },
+            "EntitlementConfigRequest": {
+                "type": "object",
+                "description": "The keys of Entitlement.config. Documentation/schema only.",
+                "properties": {
+                    "max_storage": {
+                        "type": "integer",
+                        "description": "In bytes."
+                    }
+                }
+            },
+            "EntitlementDefault": {
+                "type": "object",
+                "description": "The entitlement a subscription starts with. Documentation/schema only.",
+                "properties": {
+                    "type": {
+                        "$ref": "#/components/schemas/EntitlementTypeEnum"
+                    },
+                    "account_type": {
+                        "type": "string"
+                    },
+                    "config": {
+                        "$ref": "#/components/schemas/EntitlementConfig"
                     }
                 },
                 "required": [
@@ -2190,9 +2922,12 @@
                 "description": "Serialize entitlements.",
                 "properties": {
                     "config": {
-                        "nullable": true,
-                        "title": "Configuration",
-                        "description": "Base configuration data for metrics scraping and service operation"
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/EntitlementConfigRequest"
+                            }
+                        ],
+                        "nullable": true
                     },
                     "account_type": {
                         "type": "string",
@@ -2207,6 +2942,14 @@
                     }
                 }
             },
+            "EntitlementTypeEnum": {
+                "enum": [
+                    "drive_storage",
+                    "messages_storage"
+                ],
+                "type": "string",
+                "description": "* `drive_storage` - Drive Storage\n* `messages_storage` - Messages Storage"
+            },
             "EntitlementUsageMetricsPushRequest": {
                 "type": "object",
                 "description": "Optional POST body: usage metric items in the same format as the\nservice's usage_metrics_endpoint results, passed through unchanged\nto store_service_metrics.",
@@ -2220,12 +2963,80 @@
                     }
                 }
             },
+            "GroupedByEnum": {
+                "enum": [
+                    "organization"
+                ],
+                "type": "string",
+                "description": "* `organization` - organization"
+            },
+            "GroupedMetric": {
+                "type": "object",
+                "description": "The sum of the metrics of an organization. Documentation/schema only.",
+                "properties": {
+                    "organization": {
+                        "$ref": "#/components/schemas/MetricOrganization"
+                    },
+                    "value": {
+                        "type": "string",
+                        "format": "decimal"
+                    }
+                },
+                "required": [
+                    "organization",
+                    "value"
+                ]
+            },
+            "GroupedMetricPage": {
+                "type": "object",
+                "description": "A page of metrics summed per organization. Documentation/schema only.",
+                "properties": {
+                    "count": {
+                        "type": "integer"
+                    },
+                    "next": {
+                        "type": "string",
+                        "format": "uri",
+                        "nullable": true
+                    },
+                    "previous": {
+                        "type": "string",
+                        "format": "uri",
+                        "nullable": true
+                    },
+                    "results": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/GroupedMetric"
+                        }
+                    },
+                    "grouped_by": {
+                        "$ref": "#/components/schemas/GroupedByEnum"
+                    }
+                },
+                "required": [
+                    "count",
+                    "grouped_by",
+                    "next",
+                    "previous",
+                    "results"
+                ]
+            },
             "LanguageEnum": {
                 "enum": [
                     "fr-fr"
                 ],
                 "type": "string",
                 "description": "* `fr-fr` - Français"
+            },
+            "MailDomainStatusEnum": {
+                "enum": [
+                    "valid",
+                    "need_email_setup",
+                    "invalid"
+                ],
+                "type": "string",
+                "description": "* `valid` - valid\n* `need_email_setup` - need_email_setup\n* `invalid` - invalid"
             },
             "MaturityEnum": {
                 "enum": [
@@ -2236,6 +3047,186 @@
                 ],
                 "type": "string",
                 "description": "* `alpha` - Alpha\n* `beta` - Beta\n* `stable` - Stable\n* `deprecated` - Deprecated"
+            },
+            "Metric": {
+                "type": "object",
+                "description": "Serialize metrics with account and organization details.",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true
+                    },
+                    "key": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "Key identifier of the metric"
+                    },
+                    "value": {
+                        "type": "string",
+                        "format": "decimal",
+                        "pattern": "^-?\\d{0,14}(?:\\.\\d{0,6})?$",
+                        "readOnly": true,
+                        "description": "Numeric value of the metric"
+                    },
+                    "timestamp": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "description": "When this metric was recorded"
+                    },
+                    "account": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/MetricAccount"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "organization": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/MetricOrganization"
+                            }
+                        ],
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "account",
+                    "id",
+                    "key",
+                    "organization",
+                    "timestamp",
+                    "value"
+                ]
+            },
+            "MetricAccount": {
+                "type": "object",
+                "description": "Lightweight serializer for account in metric context.",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "readOnly": true,
+                        "description": "primary key for the record as UUID"
+                    },
+                    "email": {
+                        "type": "string",
+                        "format": "email",
+                        "readOnly": true,
+                        "description": "Email address of the account"
+                    },
+                    "external_id": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "External ID of the account"
+                    },
+                    "type": {
+                        "type": "string",
+                        "readOnly": true,
+                        "title": "Account type",
+                        "description": "Type of account"
+                    }
+                },
+                "required": [
+                    "email",
+                    "external_id",
+                    "id",
+                    "type"
+                ]
+            },
+            "MetricKey": {
+                "type": "object",
+                "description": "A metric key with data, and the account types it has data for.\nDocumentation/schema only.",
+                "properties": {
+                    "key": {
+                        "type": "string"
+                    },
+                    "account_types": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "\"none\" for the metrics stored without an account."
+                    }
+                },
+                "required": [
+                    "account_types",
+                    "key"
+                ]
+            },
+            "MetricKeyList": {
+                "type": "object",
+                "description": "Documentation/schema only.",
+                "properties": {
+                    "results": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/MetricKey"
+                        }
+                    }
+                },
+                "required": [
+                    "results"
+                ]
+            },
+            "MetricOrganization": {
+                "type": "object",
+                "description": "Lightweight serializer for organization in metric context.",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "readOnly": true,
+                        "description": "primary key for the record as UUID"
+                    },
+                    "name": {
+                        "type": "string",
+                        "readOnly": true,
+                        "title": "Nom",
+                        "description": "Official name of the collectivité"
+                    }
+                },
+                "required": [
+                    "id",
+                    "name"
+                ]
+            },
+            "MetricPage": {
+                "type": "object",
+                "description": "A page of metrics. Documentation/schema only.",
+                "properties": {
+                    "count": {
+                        "type": "integer"
+                    },
+                    "next": {
+                        "type": "string",
+                        "format": "uri",
+                        "nullable": true
+                    },
+                    "previous": {
+                        "type": "string",
+                        "format": "uri",
+                        "nullable": true
+                    },
+                    "results": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Metric"
+                        }
+                    }
+                },
+                "required": [
+                    "count",
+                    "next",
+                    "previous",
+                    "results"
+                ]
+            },
+            "NullEnum": {
+                "enum": [
+                    null
+                ]
             },
             "Operator": {
                 "type": "object",
@@ -2273,11 +3264,23 @@
                         "description": "Whether this operator is currently active"
                     },
                     "user_role": {
-                        "type": "string",
-                        "readOnly": true
+                        "nullable": true,
+                        "readOnly": true,
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/UserRoleEnum"
+                            },
+                            {
+                                "$ref": "#/components/schemas/NullEnum"
+                            }
+                        ]
                     },
                     "config": {
-                        "type": "string",
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/OperatorConfig"
+                            }
+                        ],
                         "readOnly": true
                     }
                 },
@@ -2289,6 +3292,60 @@
                     "siret",
                     "url",
                     "user_role"
+                ]
+            },
+            "OperatorConfig": {
+                "type": "object",
+                "description": "The keys of Operator.config the API exposes, when they are set.\nDocumentation/schema only.",
+                "properties": {
+                    "idps": {
+                        "type": "array",
+                        "items": {}
+                    },
+                    "support_email": {
+                        "type": "string"
+                    }
+                }
+            },
+            "OperatorMetrics": {
+                "oneOf": [
+                    {
+                        "$ref": "#/components/schemas/MetricPage"
+                    },
+                    {
+                        "$ref": "#/components/schemas/GroupedMetricPage"
+                    },
+                    {
+                        "$ref": "#/components/schemas/AggregatedMetric"
+                    }
+                ]
+            },
+            "OperatorRole": {
+                "type": "object",
+                "description": "The settings of an operator for an organization.\nDocumentation/schema only.",
+                "properties": {
+                    "operator_admins_have_admin_role": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "operator_admins_have_admin_role"
+                ]
+            },
+            "OperatorServiceConfigLight": {
+                "type": "object",
+                "description": "The settings of an operator for a service. Documentation/schema only.",
+                "properties": {
+                    "display_priority": {
+                        "type": "integer"
+                    },
+                    "externally_managed": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "display_priority",
+                    "externally_managed"
                 ]
             },
             "Organization": {
@@ -2400,10 +3457,13 @@
                         "description": "Official phone number from Service-Public.fr"
                     },
                     "rpnt": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
                         "readOnly": true,
                         "nullable": true,
-                        "title": "RPNT criteria",
-                        "description": "List of valid RPNT criteria and meta-criteria"
+                        "description": "Valid RPNT criteria and meta-criteria"
                     },
                     "service_public_url": {
                         "type": "string",
@@ -2413,40 +3473,11 @@
                         "description": "URL of the associated page on Service-Public.fr"
                     },
                     "proconnect_domains": {
-                        "type": "object",
-                        "description": "The org's ProConnect domains by provenance (dpnt/candidates/manual) and status (requested/discarded).",
-                        "properties": {
-                            "requested": {
-                                "type": "array",
-                                "items": {
-                                    "type": "string"
-                                }
-                            },
-                            "manual": {
-                                "type": "array",
-                                "items": {
-                                    "type": "string"
-                                }
-                            },
-                            "dpnt": {
-                                "type": "array",
-                                "items": {
-                                    "type": "string"
-                                }
-                            },
-                            "candidates": {
-                                "type": "array",
-                                "items": {
-                                    "type": "string"
-                                }
-                            },
-                            "discarded": {
-                                "type": "array",
-                                "items": {
-                                    "type": "string"
-                                }
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ProConnectDomains"
                             }
-                        },
+                        ],
                         "readOnly": true
                     },
                     "proconnect_routable": {
@@ -2475,6 +3506,23 @@
                             "$ref": "#/components/schemas/ServiceSubscriptionWithService"
                         },
                         "readOnly": true
+                    },
+                    "mail_domain": {
+                        "type": "string",
+                        "nullable": true,
+                        "readOnly": true
+                    },
+                    "mail_domain_status": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/MailDomainStatusEnum"
+                            }
+                        ],
+                        "readOnly": true
+                    },
+                    "operator_admins_have_admin_role": {
+                        "type": "boolean",
+                        "readOnly": true
                     }
                 },
                 "required": [
@@ -2486,7 +3534,10 @@
                     "epci_population",
                     "epci_siren",
                     "id",
+                    "mail_domain",
+                    "mail_domain_status",
                     "name",
+                    "operator_admins_have_admin_role",
                     "population",
                     "proconnect_domains",
                     "proconnect_prevalidated",
@@ -2576,30 +3627,73 @@
                     },
                     "logo": {
                         "type": "string",
-                        "readOnly": true
+                        "readOnly": true,
+                        "nullable": true
                     },
                     "config": {
-                        "type": "string",
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ServiceConfig"
+                            }
+                        ],
                         "readOnly": true
                     },
                     "entitlement_defaults": {
-                        "type": "string",
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/EntitlementDefault"
+                        },
                         "readOnly": true
                     },
                     "subscription": {
-                        "type": "string",
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/SubscriptionWithOperator"
+                            }
+                        ],
+                        "nullable": true,
                         "readOnly": true
                     },
                     "operator_config": {
-                        "type": "string",
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/OperatorServiceConfigLight"
+                            }
+                        ],
+                        "nullable": true,
                         "readOnly": true
                     },
                     "subscription_transfer_allowed": {
-                        "type": "string",
+                        "type": "boolean",
+                        "readOnly": true
+                    },
+                    "can_activate": {
+                        "type": "boolean",
+                        "readOnly": true
+                    },
+                    "activation_blocked_reason": {
+                        "nullable": true,
+                        "readOnly": true,
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ActivationBlockedReasonEnum"
+                            },
+                            {
+                                "$ref": "#/components/schemas/NullEnum"
+                            }
+                        ]
+                    },
+                    "missing_required_services": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ServiceLight"
+                        },
                         "readOnly": true
                     }
                 },
                 "required": [
+                    "activation_blocked_reason",
+                    "can_activate",
                     "config",
                     "created_at",
                     "description",
@@ -2611,6 +3705,7 @@
                     "launch_date",
                     "logo",
                     "maturity",
+                    "missing_required_services",
                     "name",
                     "operator_config",
                     "subscription",
@@ -2779,10 +3874,18 @@
                 "description": "Serialize accounts.",
                 "properties": {
                     "email": {
-                        "type": "string",
-                        "format": "email",
                         "description": "Email address of the account",
-                        "maxLength": 255
+                        "oneOf": [
+                            {
+                                "type": "string",
+                                "format": "email",
+                                "maxLength": 255
+                            },
+                            {
+                                "type": "string",
+                                "maxLength": 0
+                            }
+                        ]
                     },
                     "external_id": {
                         "type": "string",
@@ -2805,14 +3908,34 @@
                     }
                 }
             },
+            "PatchedAccountServiceLinkUpdateRequest": {
+                "type": "object",
+                "description": "The roles an account must have on a service, by role name: the ones left\nout are removed. Documentation/schema only.",
+                "properties": {
+                    "roles": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/components/schemas/AccountServiceLinkRoleInputRequest"
+                                }
+                            ],
+                            "nullable": true
+                        }
+                    }
+                }
+            },
             "PatchedEntitlementRequest": {
                 "type": "object",
                 "description": "Serialize entitlements.",
                 "properties": {
                     "config": {
-                        "nullable": true,
-                        "title": "Configuration",
-                        "description": "Base configuration data for metrics scraping and service operation"
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/EntitlementConfigRequest"
+                            }
+                        ],
+                        "nullable": true
                     },
                     "account_type": {
                         "type": "string",
@@ -2824,6 +3947,15 @@
                         "format": "uuid",
                         "description": "Account this entitlement is associated with",
                         "nullable": true
+                    }
+                }
+            },
+            "PatchedOperatorRoleRequest": {
+                "type": "object",
+                "description": "The settings of an operator for an organization.\nDocumentation/schema only.",
+                "properties": {
+                    "operator_admins_have_admin_role": {
+                        "type": "boolean"
                     }
                 }
             },
@@ -2859,6 +3991,11 @@
                 "description": "Serialize service subscriptions.",
                 "properties": {
                     "metadata": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/SubscriptionMetadataRequest"
+                            }
+                        ],
                         "description": "Additional metadata for this subscription"
                     },
                     "is_active": {
@@ -2889,27 +4026,84 @@
                     }
                 }
             },
+            "PopulationLimits": {
+                "type": "object",
+                "description": "The population limits of a service, per organization type.\nDocumentation/schema only.",
+                "properties": {
+                    "commune": {
+                        "type": "integer"
+                    },
+                    "epci": {
+                        "type": "integer"
+                    }
+                }
+            },
             "PreviewEntry": {
                 "type": "object",
                 "description": "One line of the preview.",
                 "properties": {
                     "code": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "The code as typed, cleaned up; the whole line when it is invalid."
                     },
                     "status": {
-                        "type": "string",
-                        "description": "One of: new, existing, outside_scope, not_found, invalid."
+                        "$ref": "#/components/schemas/AddOrganizationStatusEnum"
                     },
                     "organization": {
-                        "type": "object",
-                        "additionalProperties": {},
-                        "nullable": true
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/PreviewOrganization"
+                            }
+                        ],
+                        "nullable": true,
+                        "description": "Null for a line that is invalid or matches nothing."
                     }
                 },
                 "required": [
                     "code",
                     "organization",
                     "status"
+                ]
+            },
+            "PreviewOrganization": {
+                "type": "object",
+                "description": "An organization a line of the preview names.",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "code_insee": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "siren": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "departement_code_insee": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "population": {
+                        "type": "integer",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "code_insee",
+                    "departement_code_insee",
+                    "id",
+                    "name",
+                    "population",
+                    "siren",
+                    "type"
                 ]
             },
             "PreviewRequest": {
@@ -2960,7 +4154,7 @@
             },
             "ProConnectDomains": {
                 "type": "object",
-                "description": "The normalized domain buckets returned by the ``proconnect-domains`` action.\n\nDocumentation/schema only — the action returns the dict built by the service\nlayer, not a serialized model.",
+                "description": "The org's ProConnect domains by provenance (dpnt/candidates/manual) and\nstatus (requested/discarded).\n\nDocumentation/schema only: the organization and the ``proconnect-domains``\naction return the dict built by the service layer.",
                 "properties": {
                     "requested": {
                         "type": "array",
@@ -3000,6 +4194,47 @@
                     "manual",
                     "requested"
                 ]
+            },
+            "RoleScope": {
+                "type": "object",
+                "description": "What a service role is restricted to, empty for no restriction.\nDocumentation/schema only.",
+                "properties": {
+                    "domains": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Messages."
+                    },
+                    "channels": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/BalChannelEnum"
+                        },
+                        "description": "BAL."
+                    }
+                }
+            },
+            "RoleScopeRequest": {
+                "type": "object",
+                "description": "What a service role is restricted to, empty for no restriction.\nDocumentation/schema only.",
+                "properties": {
+                    "domains": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "description": "Messages."
+                    },
+                    "channels": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/BalChannelEnum"
+                        },
+                        "description": "BAL."
+                    }
+                }
             },
             "Scope": {
                 "type": "object",
@@ -3114,14 +4349,22 @@
                     },
                     "logo": {
                         "type": "string",
-                        "readOnly": true
+                        "readOnly": true,
+                        "nullable": true
                     },
                     "config": {
-                        "type": "string",
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/ServiceConfig"
+                            }
+                        ],
                         "readOnly": true
                     },
                     "entitlement_defaults": {
-                        "type": "string",
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/EntitlementDefault"
+                        },
                         "readOnly": true
                     }
                 },
@@ -3142,11 +4385,83 @@
                     "url"
                 ]
             },
+            "ServiceConfig": {
+                "type": "object",
+                "description": "The keys of Service.config the API exposes, when they are set.\nDocumentation/schema only.",
+                "properties": {
+                    "help_center_url": {
+                        "type": "string"
+                    },
+                    "population_limits": {
+                        "$ref": "#/components/schemas/PopulationLimits"
+                    },
+                    "auto_admin_population_threshold": {
+                        "type": "integer"
+                    },
+                    "idp_id": {
+                        "type": "string"
+                    }
+                }
+            },
+            "ServiceLight": {
+                "type": "object",
+                "description": "Serialize services.",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "readOnly": true,
+                        "description": "primary key for the record as numeric ID"
+                    },
+                    "name": {
+                        "type": "string",
+                        "readOnly": true,
+                        "title": "Nom",
+                        "description": "Human-readable name of the service"
+                    },
+                    "instance_name": {
+                        "type": "string",
+                        "readOnly": true,
+                        "nullable": true,
+                        "description": "Name of the instance of the service"
+                    },
+                    "type": {
+                        "type": "string",
+                        "readOnly": true,
+                        "description": "Type of service (activates custom implementation code)"
+                    }
+                },
+                "required": [
+                    "id",
+                    "instance_name",
+                    "name",
+                    "type"
+                ]
+            },
+            "ServiceLightList": {
+                "type": "object",
+                "description": "Documentation/schema only.",
+                "properties": {
+                    "results": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ServiceLight"
+                        }
+                    }
+                },
+                "required": [
+                    "results"
+                ]
+            },
             "ServiceSubscription": {
                 "type": "object",
                 "description": "Serialize service subscriptions.",
                 "properties": {
                     "metadata": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/SubscriptionMetadata"
+                            }
+                        ],
                         "description": "Additional metadata for this subscription"
                     },
                     "created_at": {
@@ -3187,6 +4502,11 @@
                 "description": "Serialize service subscriptions with the service.",
                 "properties": {
                     "metadata": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/SubscriptionMetadata"
+                            }
+                        ],
                         "description": "Additional metadata for this subscription"
                     },
                     "created_at": {
@@ -3242,21 +4562,203 @@
                     "updated_at"
                 ]
             },
-            "ServiceSubscriptionWithServiceRequest": {
+            "SubscriptionMetadata": {
                 "type": "object",
-                "description": "Serialize service subscriptions with the service.",
+                "description": "The keys of ServiceSubscription.metadata the service handlers read.\nDocumentation/schema only.",
                 "properties": {
-                    "metadata": {
-                        "description": "Additional metadata for this subscription"
-                    },
-                    "entitlements_input": {
+                    "domains": {
                         "type": "array",
                         "items": {
-                            "$ref": "#/components/schemas/EntitlementConfigInputRequest"
-                        },
-                        "writeOnly": true
+                            "type": "string"
+                        }
+                    },
+                    "website": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/DomainWebsite"
+                        }
+                    },
+                    "epci_delegation": {
+                        "type": "boolean"
+                    },
+                    "auto_admin": {
+                        "$ref": "#/components/schemas/AutoAdminEnum"
                     }
                 }
+            },
+            "SubscriptionMetadataRequest": {
+                "type": "object",
+                "description": "The keys of ServiceSubscription.metadata the service handlers read.\nDocumentation/schema only.",
+                "properties": {
+                    "domains": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    },
+                    "website": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/DomainWebsiteRequest"
+                        }
+                    },
+                    "epci_delegation": {
+                        "type": "boolean"
+                    },
+                    "auto_admin": {
+                        "$ref": "#/components/schemas/AutoAdminEnum"
+                    }
+                }
+            },
+            "SubscriptionWithOperator": {
+                "type": "object",
+                "description": "Serialize service subscriptions with operator info.\nUsed when returning subscription data that may be from another operator.",
+                "properties": {
+                    "metadata": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/SubscriptionMetadata"
+                            }
+                        ],
+                        "description": "Additional metadata for this subscription"
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "title": "Created on",
+                        "description": "date and time at which a record was created"
+                    },
+                    "updated_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "readOnly": true,
+                        "title": "Updated on",
+                        "description": "date and time at which a record was last updated"
+                    },
+                    "is_active": {
+                        "type": "boolean",
+                        "title": "Actif",
+                        "description": "Whether this subscription is currently active"
+                    },
+                    "entitlements": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Entitlement"
+                        },
+                        "readOnly": true
+                    },
+                    "operator_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "readOnly": true
+                    },
+                    "operator_name": {
+                        "type": "string",
+                        "readOnly": true
+                    }
+                },
+                "required": [
+                    "created_at",
+                    "entitlements",
+                    "operator_id",
+                    "operator_name",
+                    "updated_at"
+                ]
+            },
+            "SubscriptionsByServiceEntry": {
+                "type": "object",
+                "description": "An organization with an active subscription. Documentation/schema only.",
+                "properties": {
+                    "siret": {
+                        "type": "string"
+                    },
+                    "metrics": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "integer"
+                        }
+                    }
+                },
+                "required": [
+                    "metrics",
+                    "siret"
+                ]
+            },
+            "SubscriptionsByServiceResponse": {
+                "type": "object",
+                "description": "Documentation/schema only.",
+                "properties": {
+                    "count": {
+                        "type": "integer"
+                    },
+                    "results": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/SubscriptionsByServiceEntry"
+                        }
+                    }
+                },
+                "required": [
+                    "count",
+                    "results"
+                ]
+            },
+            "Usage": {
+                "type": "object",
+                "description": "Documentation/schema only.",
+                "properties": {
+                    "results": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/UsagePoint"
+                        }
+                    }
+                },
+                "required": [
+                    "results"
+                ]
+            },
+            "UsagePoint": {
+                "type": "object",
+                "description": "The usage of a period, service and key. Documentation/schema only.",
+                "properties": {
+                    "period": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "The day, or the first day of the month or year."
+                    },
+                    "service": {
+                        "type": "integer"
+                    },
+                    "key": {
+                        "type": "string"
+                    },
+                    "value": {
+                        "type": "string",
+                        "format": "decimal",
+                        "description": "The total of the day. For a month or year, the average of its days."
+                    },
+                    "fee": {
+                        "type": "string",
+                        "format": "decimal",
+                        "nullable": true,
+                        "description": "In euros. Null unless every day of the period with data has a fee."
+                    },
+                    "days": {
+                        "type": "integer",
+                        "description": "The days of the period with data."
+                    }
+                },
+                "required": [
+                    "days",
+                    "fee",
+                    "key",
+                    "period",
+                    "service",
+                    "value"
+                ]
             },
             "User": {
                 "type": "object",
@@ -3315,13 +4817,40 @@
                         "description": "The language in which the user wants to see the interface.\n\n* `fr-fr` - Français"
                     }
                 }
+            },
+            "UserRoleEnum": {
+                "enum": [
+                    "admin"
+                ],
+                "type": "string",
+                "description": "* `admin` - Administrator"
+            },
+            "WebsiteModeEnum": {
+                "enum": [
+                    "none",
+                    "parking",
+                    "dns_a",
+                    "dns_cname",
+                    "redirect_301",
+                    "redirect_302"
+                ],
+                "type": "string",
+                "description": "* `none` - none\n* `parking` - parking\n* `dns_a` - dns_a\n* `dns_cname` - dns_cname\n* `redirect_301` - redirect_301\n* `redirect_302` - redirect_302"
             }
         },
         "securitySchemes": {
             "cookieAuth": {
                 "type": "apiKey",
                 "in": "cookie",
-                "name": "st_deploycenter_sessionid"
+                "name": "sessionid"
+            },
+            "operatorApiKey": {
+                "type": "http",
+                "scheme": "bearer"
+            },
+            "serviceApiKey": {
+                "type": "http",
+                "scheme": "bearer"
             }
         }
     }

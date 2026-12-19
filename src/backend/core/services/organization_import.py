@@ -33,6 +33,13 @@ STATUS_EXISTING = "existing"
 STATUS_OUTSIDE = "outside_scope"
 STATUS_NOT_FOUND = "not_found"
 STATUS_INVALID = "invalid"
+STATUSES = (
+    STATUS_NEW,
+    STATUS_EXISTING,
+    STATUS_OUTSIDE,
+    STATUS_NOT_FOUND,
+    STATUS_INVALID,
+)
 
 # INSEE codes of Corsican communes start with 2A or 2B.
 _CODE_RE = re.compile(r"[0-9]{5}|2[AB][0-9]{3}|[0-9]{9}|[0-9]{14}")

@@ -6,6 +6,11 @@ import uuid
 
 from django.db.models import Avg, Count, F, Sum
 
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    PolymorphicProxySerializer,
+    extend_schema,
+)
 from rest_framework import serializers, status, viewsets
 from rest_framework.response import Response
 from rest_framework.settings import api_settings
@@ -34,12 +39,30 @@ class SubscriptionsByServiceSerializer(serializers.Serializer):
         return attrs
 
 
+class SubscriptionsByServiceEntrySerializer(serializers.Serializer):
+    """An organization with an active subscription. Documentation/schema only."""
+
+    siret = serializers.CharField()
+    metrics = serializers.DictField(child=serializers.IntegerField())
+
+
+class SubscriptionsByServiceResponseSerializer(serializers.Serializer):
+    """Documentation/schema only."""
+
+    count = serializers.IntegerField()
+    results = SubscriptionsByServiceEntrySerializer(many=True)
+
+
 class SubscriptionsByServiceView(APIView):
     """Return active subscriptions for a given service with hardcoded metrics."""
 
     authentication_classes = []
     permission_classes = [permissions.MetricsApiKeyPermission]
 
+    @extend_schema(
+        parameters=[SubscriptionsByServiceSerializer],
+        responses=SubscriptionsByServiceResponseSerializer,
+    )
     def get(self, request):
         """List distinct SIRETs with active subscriptions for a service."""
         serializer = SubscriptionsByServiceSerializer(data=request.query_params)
@@ -213,6 +236,24 @@ class OperatorMetricsViewSet(viewsets.ViewSet):
             }
         )
 
+    @extend_schema(
+        parameters=[
+            OperatorMetricsQuerySerializer,
+            OpenApiParameter("page", int),
+            OpenApiParameter("page_size", int),
+        ],
+        responses=PolymorphicProxySerializer(
+            component_name="OperatorMetrics",
+            serializers=[
+                core_serializers.MetricPageSerializer,
+                core_serializers.GroupedMetricPageSerializer,
+                core_serializers.AggregatedMetricSerializer,
+            ],
+            resource_type_field_name=None,
+            # A page or a single aggregate, never a bare list of them.
+            many=False,
+        ),
+    )
     def list(self, request, operator_id=None):
         """List metrics with filtering and optional aggregation."""
         query = OperatorMetricsQuerySerializer(data=request.query_params)
@@ -321,6 +362,10 @@ class OperatorMetricsViewSet(viewsets.ViewSet):
         serializer = core_serializers.MetricSerializer(page, many=True)
         return self._paginated_response(paginator, serializer.data)
 
+    @extend_schema(
+        parameters=[OperatorMetricKeysQuerySerializer],
+        responses=core_serializers.MetricKeyListSerializer,
+    )
     def keys(self, request, operator_id=None):
         """List the metric keys that have data for this operator, each with the
         account types it has data for ("none" for rows without an account).

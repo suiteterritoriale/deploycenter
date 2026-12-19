@@ -28,7 +28,7 @@ Everything lives in the subscription metadata of the `domains` service
   "domains": ["exemple.fr", "ville-x.fr"],
   "website": {
     "exemple.fr": {"mode": "parking"},
-    "ville-x.fr": {"mode": "dns_a", "target": "192.0.2.1"}
+    "ville-x.fr": {"mode": "dns_a", "target": "1.2.3.4"}
   }
 }
 ```
@@ -57,10 +57,12 @@ Rules enforced on write (`ServiceSubscriptionSerializer._validate_domains_subscr
   follows from the address family, so there is nothing for the user to pick. Each
   address is stripped of surrounding whitespace and stored in canonical form
   (IPv6 compressed and lowercased), deduped, in the order given; one bad address
-  fails the whole field rather than being dropped;
+  fails the whole field rather than being dropped. Only public addresses are
+  accepted (no private, loopback, link-local, CGNAT, documentation or cloud
+  metadata address);
 - a redirection target is normalized to an https url: `http` is upgraded, a bare
-  `exemple.fr/page` is read as a url, and a url with credentials or an IP host is
-  refused;
+  `exemple.fr/page` is read as a url, a url with credentials or an IP host is
+  refused, and the characters RFC 3986 does not allow are percent-encoded;
 - `parking` requires an RPNT 1.2 conformant extension (see below); a domain not
   mentioned defaults to `{"mode": "parking"}` when it has one, `{"mode": "none"}`
   otherwise;

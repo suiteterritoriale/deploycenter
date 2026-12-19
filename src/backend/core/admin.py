@@ -1136,6 +1136,13 @@ class ServiceAdmin(admin.ModelAdmin):
             original.pk = None
             original.id = None
             original.name = f"{original.name} (copy)"
+            # A copy must not authenticate as the original.
+            original.external_management_api_key = None
+            original.config = {
+                k: v
+                for k, v in (original.config or {}).items()
+                if k != "entitlements_api_key"
+            }
             original.save()
 
             if original_required_services:

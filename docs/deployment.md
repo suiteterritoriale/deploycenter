@@ -3,7 +3,7 @@
 Deploy Center has two deployment targets. Both serve the frontend with
 [Caddy](https://caddyserver.com/), from the same config file,
 [`src/caddy/Caddyfile`](../src/caddy/Caddyfile): it serves the
-Next.js static export and proxies `/api/*`, `/static/*` and the Django admin URL
+frontend single-page app (built with Vite) and proxies `/api/*`, `/static/*` and the Django admin URL
 to the Django backend. The config reads its settings from the environment, so
 no templating step is needed.
 
@@ -112,7 +112,7 @@ and update `modules.txt`:
 
 ```shellscript
 $ cd src/caddy
-$ docker run --rm -v "$PWD:/src" -w /src golang:1.27.3 sh -c \
+$ docker run --rm -v "$PWD:/src" -w /src golang:1.27.5 sh -c \
     'sh build.sh /tmp/caddy || { /tmp/caddy list-modules | grep "^[a-z]" | LC_ALL=C sort | diff modules.txt -; }'
 ```
 

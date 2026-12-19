@@ -64,7 +64,7 @@ export const DomainSelectorModal = (props: DomainSelectorModalProps) => {
     setNewDomainInput("");
   };
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     // Check if domains differ from what was passed in

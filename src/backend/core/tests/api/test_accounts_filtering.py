@@ -99,6 +99,21 @@ def test_api_accounts_filter_by_org_role(filtering_setup):
     assert results[0]["email"] == "bob@example.com"
 
 
+@pytest.mark.parametrize(
+    "role",
+    ["service.abc.admin", "service..admin", "service.1.5.admin", "service.².admin"],
+)
+def test_api_accounts_filter_by_invalid_service_role(filtering_setup, role):
+    """A service role filter without a numeric service id matches nothing."""
+    client = APIClient()
+    client.force_login(filtering_setup["user"])
+    url = _accounts_url(filtering_setup["operator"], filtering_setup["organization"])
+
+    response = client.get(url, {"role": role})
+    assert response.status_code == 200
+    assert response.json()["results"] == []
+
+
 def test_api_accounts_search_by_email(filtering_setup):
     """Search should match accounts by email."""
     client = APIClient()

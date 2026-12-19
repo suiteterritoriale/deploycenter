@@ -10,4 +10,5 @@ _dc_run \
     --api-version 'v1.0' \
     --urlconf 'core.urls' \
     --format openapi-json \
+    --fail-on-warn \
     --file /app/core/api/openapi.json

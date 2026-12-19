@@ -6,7 +6,7 @@ Storage is the ``domains`` service subscription metadata (no dedicated model)::
       "domains": ["exemple.fr", "autre.fr"],
       "website": {
         "exemple.fr": {"mode": "parking"},
-        "autre.fr": {"mode": "dns_a", "target": "192.0.2.1"}
+        "autre.fr": {"mode": "dns_a", "target": "1.2.3.4"}
       }
     }
 
@@ -25,7 +25,8 @@ organization declared at DILA when its subscription declares none (see
 
 import ipaddress
 import logging
-from urllib.parse import urlsplit, urlunsplit
+import re
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from django.conf import settings
 
@@ -33,6 +34,7 @@ from core.models import ServiceSubscription
 from core.services import dns as dns_service
 from core.services.domainnames import is_valid_domain, normalize_domains
 from core.services.proconnect import dila_domain_owners, domain_bucket
+from core.services.ssrf import SSRFValidationError, assert_public_ip
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +75,11 @@ MODES_WITHOUT_RPNT_1_2 = (MODE_NONE, *MODES_REDIRECT)
 # Addresses per domain: enough for dual-stack and a couple of front-ends, not enough
 # to turn the field into a zone editor.
 MAX_ADDRESSES = 10
+
+# RFC 3986 characters a path may hold, besides the unreserved ones quote() keeps.
+URL_SAFE_CHARS = "/%:@!$&'()*+,;="
+# A "%" that does not start an escape.
+_LONE_PERCENT_RE = re.compile(r"%(?![0-9A-Fa-f]{2})")
 
 # Domain extensions accepted by RPNT criterion 1.2 ("nom de domaine souverain"),
 # mapped to the départements where each one applies (INSEE codes; ``None`` for a
@@ -200,7 +207,20 @@ def redirect_url(target) -> str | None:
     except ValueError:
         pass
     netloc = host if port in (None, 80, 443) else f"{host}:{port}"
-    return urlunsplit(("https", netloc, parsed.path, parsed.query, parsed.fragment))
+    return urlunsplit(
+        (
+            "https",
+            netloc,
+            _encode_url_part(parsed.path, URL_SAFE_CHARS),
+            _encode_url_part(parsed.query, URL_SAFE_CHARS + "?"),
+            _encode_url_part(parsed.fragment, URL_SAFE_CHARS + "?"),
+        )
+    )
+
+
+def _encode_url_part(value: str, safe: str) -> str:
+    """Percent-encode what RFC 3986 does not allow, keeping existing escapes."""
+    return quote(_LONE_PERCENT_RE.sub("%25", value), safe=safe)
 
 
 def parse_addresses(target) -> list[str] | None:
@@ -222,7 +242,9 @@ def parse_addresses(target) -> list[str] | None:
             return None
         try:
             address = ipaddress.ip_address(value)
-        except ValueError:
+            # A public domain pointing at a private or internal address.
+            assert_public_ip(value)
+        except (ValueError, SSRFValidationError):
             return None
         # compressed() is the canonical form: "2001:0DB8::0001" -> "2001:db8::1".
         if address.compressed not in addresses:

@@ -160,6 +160,28 @@ def test_api_operators_retrieve_superuser():
     assert response.json()["id"] == str(operator.id)
 
 
+def test_api_operators_user_role_is_the_role_of_the_request_user():
+    """The role of another user on the operator is not the requester's."""
+    user = factories.UserFactory(is_superuser=True)
+    client = APIClient()
+    client.force_login(user)
+
+    operator = factories.OperatorFactory()
+    factories.UserOperatorRoleFactory(operator=operator)
+
+    response = client.get(f"/api/v1.0/operators/{operator.id}/")
+    assert response.status_code == 200
+    assert response.json()["user_role"] is None
+
+    response = client.get("/api/v1.0/operators/")
+    assert response.status_code == 200
+    assert response.json()["results"][0]["user_role"] is None
+
+    factories.UserOperatorRoleFactory(operator=operator, user=user)
+    response = client.get(f"/api/v1.0/operators/{operator.id}/")
+    assert response.json()["user_role"] == "admin"
+
+
 def test_api_operators_exposed_config():
     """Test that the exposed config is the expected one."""
     user = factories.UserFactory()

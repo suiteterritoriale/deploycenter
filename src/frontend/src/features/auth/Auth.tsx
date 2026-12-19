@@ -1,7 +1,6 @@
 import React, { PropsWithChildren, useEffect, useState } from "react";
 
-import { fetchAPI } from "@/features/api/fetchApi";
-import { User } from "@/features/auth/types";
+import { User, usersMeRetrieve } from "@/features/api/gen";
 import { baseApiUrl } from "../api/utils";
 import { APIError } from "../api/APIError";
 import { SpinnerPage } from "@/features/ui/components/spinner/SpinnerPage";
@@ -35,10 +34,7 @@ export const Auth = ({
 
   const init = async () => {
     try {
-      const response = await fetchAPI(`users/me/`, undefined, {
-        redirectOn40x: false,
-      });
-      const data = (await response.json()) as User;
+      const { data } = await usersMeRetrieve({ redirectOn40x: false });
       setUser(data);
       return data;
     } catch (error) {

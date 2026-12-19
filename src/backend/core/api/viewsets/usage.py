@@ -9,6 +9,7 @@ from django.db.models import Count, F, Sum
 from django.db.models.functions import TruncMonth, TruncYear
 from django.utils import timezone
 
+from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.settings import api_settings
@@ -18,6 +19,7 @@ from core import models
 from core.authentication import OperatorExternalManagementApiKeyAuthentication
 
 from .. import permissions
+from .. import serializers as core_serializers
 
 # Bounds the rows of a response: one per period, service and key.
 MAX_RANGE_DAYS = 800
@@ -113,6 +115,10 @@ class OperatorUsageView(APIView):
         permissions.OperatorAccessPermission,
     ]
 
+    @extend_schema(
+        parameters=[OperatorUsageQuerySerializer],
+        responses=core_serializers.UsageSerializer,
+    )
     def get(self, request, operator_id=None):
         """List the usage of the operator over the period."""
         query = OperatorUsageQuerySerializer(data=request.query_params)

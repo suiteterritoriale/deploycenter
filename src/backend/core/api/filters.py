@@ -28,7 +28,7 @@ class AccountFilter(django_filters.FilterSet):
 
         if value.startswith("service."):
             parts = value.split(".", 2)
-            if len(parts) == 3:
+            if len(parts) == 3 and parts[1].isascii() and parts[1].isdigit():
                 service_id, role = parts[1], parts[2]
                 return queryset.filter(
                     service_links__service_id=service_id,

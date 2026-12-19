@@ -1,4 +1,4 @@
-import { Organization, Service } from "@/features/api/Repository";
+import { Organization, OrganizationService } from "@/features/api/gen";
 import { useMemo } from "react";
 import {
   ServiceBlock,
@@ -148,7 +148,7 @@ const getProConnectMessage = (
  * and displayed as read-only.
  */
 export const ProConnectServiceBlock = (props: {
-  service: Service;
+  service: OrganizationService;
   organization: Organization;
 }) => {
   const { t } = useTranslation();
@@ -192,7 +192,7 @@ export const ProConnectServiceBlock = (props: {
   );
 
   // Activation requires an IDP to be configured on the service.
-  const canActivateSubscription = async () => {
+  const canActivateSubscription = () => {
     // No superuser bypass: `disabled` now means "the backend will refuse this"
     // — no domain to route (400), or a domain the provider's deployed allowlist
     // does not carry (the push 502s and rolls back). A superuser fixes those in
@@ -237,7 +237,7 @@ export const ProConnectServiceBlock = (props: {
               )}
               <ServiceAttribute
                 name={t(`${PREFIX}.domains.label`)}
-                interactive={!blockProps.isManagedByOtherOperator}
+                interactive={!blockProps.isReadOnly}
                 onClick={() => domainModal.open()}
                 value={
                   domains.length > 0

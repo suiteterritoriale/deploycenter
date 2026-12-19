@@ -5,21 +5,16 @@ import { Button, Input, Modal, ModalSize, Select } from "@gouvfr-lasuite/ui-comp
 import { MutateOptions } from "@tanstack/react-query";
 import { errorToString } from "@/features/api/APIError";
 import { CopyableValue } from "@/features/ui/components/copy/CopyableValue";
-import { useOperatorContext } from "@/features/layouts/components/GlobalLayout";
+import { useOperatorContext } from "@/features/providers/operator";
 import { DOMAIN_RE } from "@/features/ui/components/service/domainName";
 import { isWebUrl } from "@/features/ui/components/service/ServiceHelpLink";
+import { selectedChoice } from "@/features/ui/utils/select";
 import { useDomainsChecks } from "@/hooks/useQueries";
 import {
-  DomainCheck,
-  DomainWebsite,
-  DomainWebsiteConfig,
-  WEBSITE_MODE_DNS_A,
-  WEBSITE_MODE_DNS_CNAME,
-  WEBSITE_MODE_NONE,
-  WEBSITE_MODE_PARKING,
-  WEBSITE_MODE_REDIRECT_301,
-  WEBSITE_MODE_REDIRECT_302,
-} from "@/features/api/Repository";
+  DomainCheckEntry,
+  SubscriptionMetadataWebsite,
+  WebsiteModeEnum,
+} from "@/features/api/gen";
 
 const PREFIX = "organizations.services.types.domains";
 
@@ -39,38 +34,47 @@ export type DomainsModalProps = {
   isOpen: boolean;
   onClose: () => void;
   organizationId: string;
-  instanceName: string;
+  instanceName: string | null;
   domains: string[];
-  website: DomainWebsiteConfig;
+  website: SubscriptionMetadataWebsite;
   // The service's documentation (`help_center_url`), when it has one.
   helpCenterUrl?: string;
   onSave: (
     domains: string[],
-    website: DomainWebsiteConfig,
+    website: SubscriptionMetadataWebsite,
     options?: MutateOptions<unknown, unknown, unknown, unknown>
   ) => void;
 };
 
+// A domain's website as edited: no mode until one is picked or the check answers.
+type WebsiteEntry = { mode?: WebsiteModeEnum; target?: string };
+
 const RPNT_REFERENCE_URL =
   "https://suiteterritoriale.anct.gouv.fr/conformite/referentiel#1.2";
 
-// Presentation only: the label each mode gets, in the order the list shows them.
-// "none" is a state a domain sits at, not something to offer.
-const MODE_LABELS: [string, string][] = [
-  [WEBSITE_MODE_PARKING, "parking"],
-  [WEBSITE_MODE_DNS_A, "dns_a"],
-  [WEBSITE_MODE_DNS_CNAME, "dns_cname"],
-  [WEBSITE_MODE_REDIRECT_301, "redirect_301"],
-  [WEBSITE_MODE_REDIRECT_302, "redirect_302"],
+const WEBSITE_MODES = Object.values(WebsiteModeEnum);
+
+// Presentation only: the modes offered, in the order the list shows them, each
+// labelled by the translation of its name. "none" is a state a domain sits at,
+// not something to offer.
+const OFFERED_MODES: WebsiteModeEnum[] = [
+  WebsiteModeEnum.parking,
+  WebsiteModeEnum.dns_a,
+  WebsiteModeEnum.dns_cname,
+  WebsiteModeEnum.redirect_301,
+  WebsiteModeEnum.redirect_302,
 ];
 
 // A mode the domain cannot use is greyed rather than hidden when seeing it is the
 // point — a parking page is what the collectivité would get on a conformant
 // extension. The rest simply disappear.
-const SHOWN_WHEN_DISALLOWED = [WEBSITE_MODE_PARKING];
+const SHOWN_WHEN_DISALLOWED: WebsiteModeEnum[] = [WebsiteModeEnum.parking];
 
 /** The delegation and RPNT 1.2 verdicts of one domain. */
-const DomainChecks = (props: { check?: DomainCheck; isLoading: boolean }) => {
+const DomainChecks = (props: {
+  check?: DomainCheckEntry;
+  isLoading: boolean;
+}) => {
   const { t } = useTranslation();
   const { check, isLoading } = props;
   const nameserversLabel = () => {
@@ -146,7 +150,9 @@ export const DomainsModal = (props: DomainsModalProps) => {
   const { t } = useTranslation();
   const { operatorId } = useOperatorContext();
   const [domains, setDomains] = useState<string[]>(props.domains);
-  const [website, setWebsite] = useState<DomainWebsiteConfig>(props.website);
+  const [website, setWebsite] = useState<Record<string, WebsiteEntry>>(
+    props.website
+  );
   const [newDomain, setNewDomain] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
   const [saveErrorMessage, setSaveErrorMessage] = useState<string | null>(null);
@@ -181,12 +187,12 @@ export const DomainsModal = (props: DomainsModalProps) => {
   // it answers we offer them all rather than guess: the save is validated anyway.
   const modeOptions = (domain: string) => {
     const allowed = checkOf(domain)?.allowed_modes;
-    return MODE_LABELS.filter(
-      ([mode]) =>
+    return OFFERED_MODES.filter(
+      (mode) =>
         !allowed || allowed.includes(mode) || SHOWN_WHEN_DISALLOWED.includes(mode)
-    ).map(([mode, key]) => {
+    ).map((mode) => {
       const disabled = !!allowed && !allowed.includes(mode);
-      const label = t(`${PREFIX}.modal.modes.${key}`);
+      const label = t(`${PREFIX}.modal.modes.${mode}`);
       return {
         label: disabled ? `${label} ${t(`${PREFIX}.modal.not_allowed`)}` : label,
         value: mode,
@@ -195,14 +201,15 @@ export const DomainsModal = (props: DomainsModalProps) => {
     });
   };
 
-  const needsTarget = (mode: string) => modesWithTarget.includes(mode);
+  const needsTarget = (mode?: WebsiteModeEnum) =>
+    !!mode && modesWithTarget.includes(mode);
 
-  const entryOf = (domain: string): DomainWebsite =>
+  const entryOf = (domain: string): WebsiteEntry =>
     // No stored config and no check yet: leave the select empty rather than
     // pre-selecting a mode the domain may not be allowed to use.
-    website[domain] ?? { mode: checkOf(domain)?.default_mode ?? "" };
+    website[domain] ?? { mode: checkOf(domain)?.default_mode };
 
-  const setEntry = (domain: string, entry: DomainWebsite) =>
+  const setEntry = (domain: string, entry: WebsiteEntry) =>
     setWebsite((prev) => ({ ...prev, [domain]: entry }));
 
   const handleAdd = () => {
@@ -234,7 +241,7 @@ export const DomainsModal = (props: DomainsModalProps) => {
     });
   };
 
-  const handleModeChange = (domain: string, mode: string) =>
+  const handleModeChange = (domain: string, mode?: WebsiteModeEnum) =>
     setEntry(
       domain,
       needsTarget(mode)
@@ -245,23 +252,23 @@ export const DomainsModal = (props: DomainsModalProps) => {
   const handleTargetChange = (domain: string, target: string) =>
     setEntry(domain, { ...entryOf(domain), target });
 
-  const targetLabel = (mode: string) => {
-    if (mode === WEBSITE_MODE_DNS_A) {
+  const targetLabel = (mode?: WebsiteModeEnum) => {
+    if (mode === WebsiteModeEnum.dns_a) {
       return `${PREFIX}.modal.website.target_addresses`;
     }
-    if (mode === WEBSITE_MODE_DNS_CNAME) {
+    if (mode === WebsiteModeEnum.dns_cname) {
       return `${PREFIX}.modal.website.target_cname`;
     }
     return `${PREFIX}.modal.website.target_redirect`;
   };
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     // Sent as typed: the backend validates every mode and target, and stores the
     // canonical form it derives. A domain with no mode yet is left out entirely, so
     // it gets the backend's default for its extension.
-    const payload: DomainWebsiteConfig = {};
+    const payload: SubscriptionMetadataWebsite = {};
     for (const domain of domains) {
       const entry = entryOf(domain);
       if (!entry.mode) {
@@ -296,7 +303,11 @@ export const DomainsModal = (props: DomainsModalProps) => {
   return (
     <Modal
       size={ModalSize.LARGE}
-      title={`${t(`${PREFIX}.modal.title`)} (${props.instanceName})`}
+      title={
+        props.instanceName
+          ? `${t(`${PREFIX}.modal.title`)} (${props.instanceName})`
+          : t(`${PREFIX}.modal.title`)
+      }
       closeOnEsc={!isPending}
       closeOnClickOutside={!isPending}
       isOpen={props.isOpen}
@@ -389,20 +400,23 @@ export const DomainsModal = (props: DomainsModalProps) => {
                         // the select shows nothing rather than offering it. Same
                         // for a domain the check has not answered on yet.
                         value={
-                          entry.mode && entry.mode !== WEBSITE_MODE_NONE
+                          entry.mode && entry.mode !== WebsiteModeEnum.none
                             ? entry.mode
                             : undefined
                         }
                         clearable={false}
                         onChange={(e) =>
-                          handleModeChange(domain, e.target.value as string)
+                          handleModeChange(
+                            domain,
+                            selectedChoice(e.target.value, WEBSITE_MODES)
+                          )
                         }
                       />
                       {needsTarget(entry.mode) && (
                         <Input
                           label={t(targetLabel(entry.mode))}
                           placeholder={
-                            entry.mode === WEBSITE_MODE_DNS_A
+                            entry.mode === WebsiteModeEnum.dns_a
                               ? t(
                                   `${PREFIX}.modal.website.target_addresses_placeholder`
                                 )

@@ -9,32 +9,44 @@ import {
 import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Spinner } from "@gouvfr-lasuite/ui-components";
+import { useQueryClient } from "@tanstack/react-query";
+
+import { invalidateOrganizationAccounts } from "@/features/api/cache";
 import {
   Account,
-  Service,
-  SERVICE_TYPE_BAL,
-  BAL_CHANNELS,
-  SERVICE_TYPE_MESSAGES,
-} from "@/features/api/Repository";
+  AccountServiceLink,
+  AccountServiceLinkRoles,
+  BalChannelEnum,
+  OrganizationService,
+  useAccountsPartialUpdate,
+  useAccountsServicesPartialUpdate,
+  useOperatorsOrganizationsAccountsCreate,
+} from "@/features/api/gen";
+import { useOrganizationServices } from "@/hooks/useQueries";
+import { useAuth } from "@/features/auth/Auth";
+import { isManagedByOtherOperator } from "@/features/ui/components/service/ServiceBlock";
 import {
-  useMutationCreateAccount,
-  useMutationUpdateAccount,
-  useMutationUpdateAccountServiceLink,
-  useOrganizationServices,
-} from "@/hooks/useQueries";
-import { GLOBAL_ROLES, getServiceRoles } from "@/features/accounts/roles";
+  SERVICE_TYPE_BAL,
+  SERVICE_TYPE_MESSAGES,
+} from "@/features/services/types";
+import {
+  BAL_CHANNELS,
+  GLOBAL_ROLES,
+  getBalChannels,
+  getServiceRoles,
+} from "@/features/accounts/roles";
+import { selectedValue } from "@/features/ui/utils/select";
 
-type ServiceRoles = Record<string, { scope: Record<string, unknown> }>;
+type ServiceRoles = AccountServiceLinkRoles;
 
-// The BAL channels granted by the admin role: all of them when its scope has
-// no "channels" list, none without the role.
-const getBalChannels = (roles: ServiceRoles): string[] => {
-  const admin = roles["admin"];
-  if (!admin) return [];
-  const channels = admin.scope?.channels;
-  if (!Array.isArray(channels)) return BAL_CHANNELS;
-  return BAL_CHANNELS.filter((c) => channels.includes(c));
-};
+// A copy, so that the edits of the form never reach the cached account.
+const linkRoles = (link: AccountServiceLink): ServiceRoles =>
+  Object.fromEntries(
+    Object.entries(link.roles).map(([role, config]) => [
+      role,
+      { scope: { ...config.scope } },
+    ])
+  );
 
 interface AccountModalProps {
   operatorId: string;
@@ -52,22 +64,32 @@ export const AccountModal = ({
   onClose,
 }: AccountModalProps) => {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const isSuperUser = user?.is_superuser ?? false;
   const isEditMode = !!account;
 
-  const { mutate: createAccount } = useMutationCreateAccount();
-  const { mutate: updateAccount } = useMutationUpdateAccount();
-  const { mutateAsync: updateServiceLinkAsync } = useMutationUpdateAccountServiceLink();
-  const { data: services } = useOrganizationServices(
-    operatorId,
-    organizationId
-  );
+  const queryClient = useQueryClient();
+  const refreshAccounts = {
+    mutation: {
+      onSuccess: () =>
+        invalidateOrganizationAccounts(queryClient, operatorId, organizationId),
+    },
+  };
+  const { mutate: createAccount } =
+    useOperatorsOrganizationsAccountsCreate(refreshAccounts);
+  const { mutate: updateAccount } = useAccountsPartialUpdate(refreshAccounts);
+  const { mutateAsync: updateServiceLinkAsync } =
+    useAccountsServicesPartialUpdate(refreshAccounts);
+  const services = useOrganizationServices(operatorId, organizationId).data
+    ?.data;
 
   const [email, setEmail] = useState("");
   const [externalId, setExternalId] = useState("");
   const [type, setType] = useState("user");
   const [globalRoles, setGlobalRoles] = useState<string[]>([]);
+  // Keyed by service id.
   const [serviceLinkRoles, setServiceLinkRoles] = useState<
-    Record<string, Record<string, { scope: Record<string, unknown> }>>
+    Record<number, ServiceRoles>
   >({});
   const [isLoading, setIsLoading] = useState(false);
 
@@ -75,16 +97,13 @@ export const AccountModal = ({
   useEffect(() => {
     if (isOpen) {
       if (account) {
-        setEmail(account.email);
-        setExternalId(account.external_id || "");
-        setType(account.type);
-        setGlobalRoles(account.roles || []);
-        const initialServiceRoles: Record<string, Record<string, { scope: Record<string, unknown> }>> = {};
-        account.service_links?.forEach((link) => {
-          initialServiceRoles[link.service.id] = {};
-          Object.entries(link.roles || {}).forEach(([role, config]) => {
-            initialServiceRoles[link.service.id][role] = { scope: config.scope || {} };
-          });
+        setEmail(account.email ?? "");
+        setExternalId(account.external_id ?? "");
+        setType(account.type ?? "user");
+        setGlobalRoles(account.roles ?? []);
+        const initialServiceRoles: Record<number, ServiceRoles> = {};
+        account.service_links.forEach((link) => {
+          initialServiceRoles[link.service.id] = linkRoles(link);
         });
         setServiceLinkRoles(initialServiceRoles);
       } else {
@@ -97,28 +116,22 @@ export const AccountModal = ({
     }
   }, [account, isOpen]);
 
-  // Show all services configured for this operator, not just active ones
-  const configuredServices = services?.results?.filter(
-    (s) => s.operator_config
+  // Show all services configured for this operator, not just active ones. The
+  // API lets a superuser set roles on any of them, others only on the services
+  // this operator holds the subscription of.
+  const configuredServices = services?.results.filter(
+    (s) =>
+      s.operator_config &&
+      (isSuperUser || !isManagedByOtherOperator(s, operatorId))
   );
 
-  const getServiceLinkRolesDict = (serviceId: string): Record<string, { scope: Record<string, unknown> }> => {
-    if (serviceLinkRoles[serviceId] !== undefined) {
-      return serviceLinkRoles[serviceId];
+  const getServiceLinkRolesDict = (serviceId: number): ServiceRoles => {
+    const edited = serviceLinkRoles[serviceId];
+    if (edited !== undefined) {
+      return edited;
     }
-    if (account) {
-      const link = account.service_links?.find(
-        (l) => l.service.id === serviceId
-      );
-      if (link?.roles) {
-        const result: Record<string, { scope: Record<string, unknown> }> = {};
-        Object.entries(link.roles).forEach(([role, config]) => {
-          result[role] = { scope: config.scope || {} };
-        });
-        return result;
-      }
-    }
-    return {};
+    const link = account?.service_links.find((l) => l.service.id === serviceId);
+    return link ? linkRoles(link) : {};
   };
 
   const toggleGlobalRole = (role: string) => {
@@ -127,7 +140,7 @@ export const AccountModal = ({
     );
   };
 
-  const toggleServiceRole = (serviceId: string, role: string) => {
+  const toggleServiceRole = (serviceId: number, role: string) => {
     setServiceLinkRoles((prev) => {
       const currentRoles = { ...(prev[serviceId] || getServiceLinkRolesDict(serviceId)) };
       if (role in currentRoles) {
@@ -139,15 +152,13 @@ export const AccountModal = ({
     });
   };
 
-  const toggleScopeDomain = (serviceId: string, domain: string, allDomains: string[]) => {
+  const toggleScopeDomain = (serviceId: number, domain: string, allDomains: string[]) => {
     setServiceLinkRoles((prev) => {
       const currentRoles = { ...(prev[serviceId] || getServiceLinkRolesDict(serviceId)) };
       const adminConfig = currentRoles["admin"];
       if (!adminConfig) return prev;
 
-      const currentScope = adminConfig.scope || {};
-      const hasDomainScope = "domains" in currentScope;
-      const currentDomains = hasDomainScope ? (currentScope.domains as string[]) : [...allDomains];
+      const currentDomains = adminConfig.scope.domains ?? [...allDomains];
       let newDomains: string[];
       if (currentDomains.includes(domain)) {
         newDomains = currentDomains.filter((d) => d !== domain);
@@ -171,8 +182,8 @@ export const AccountModal = ({
   // No channel removes the admin role, all channels is the unrestricted admin
   // role, anything in between is the admin role scoped to those channels.
   const updateBalChannels = (
-    serviceId: string,
-    update: (channels: string[]) => string[]
+    serviceId: number,
+    update: (channels: BalChannelEnum[]) => BalChannelEnum[]
   ) => {
     setServiceLinkRoles((prev) => {
       const currentRoles = {
@@ -192,13 +203,13 @@ export const AccountModal = ({
     });
   };
 
-  const toggleBalAdmin = (serviceId: string) => {
+  const toggleBalAdmin = (serviceId: number) => {
     updateBalChannels(serviceId, (channels) =>
       channels.length === BAL_CHANNELS.length ? [] : BAL_CHANNELS
     );
   };
 
-  const toggleBalChannel = (serviceId: string, channel: string) => {
+  const toggleBalChannel = (serviceId: number, channel: BalChannelEnum) => {
     updateBalChannels(serviceId, (channels) =>
       channels.includes(channel)
         ? channels.filter((c) => c !== channel)
@@ -206,18 +217,25 @@ export const AccountModal = ({
     );
   };
 
+  // Only the services whose roles changed: the account may hold roles on
+  // services of another operator, which the API refuses to touch.
   const updateServiceLinks = (accountId: string): Promise<void> => {
-    const serviceUpdates = Object.entries(serviceLinkRoles).map(
-      ([serviceId, roles]) => {
+    const serviceUpdates = Object.entries(serviceLinkRoles)
+      .filter(([serviceId, roles]) => {
+        const link = account?.service_links.find(
+          (l) => String(l.service.id) === serviceId
+        );
+        const before = link ? linkRoles(link) : {};
+        return JSON.stringify(roles) !== JSON.stringify(before);
+      })
+      .map(([serviceId, roles]) => {
         return updateServiceLinkAsync({
-          operatorId,
-          organizationId,
-          accountId,
-          serviceId,
+          id: accountId,
+          // Object.entries hands the numeric keys back as strings.
+          serviceId: Number(serviceId),
           data: { roles },
         });
-      }
-    );
+      });
 
     if (serviceUpdates.length === 0) {
       return Promise.resolve();
@@ -226,19 +244,14 @@ export const AccountModal = ({
     return Promise.all(serviceUpdates).then(() => {});
   };
 
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+  const submit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsLoading(true);
 
     if (isEditMode && account) {
       // Edit mode: update existing account
       updateAccount(
-        {
-          operatorId,
-          organizationId,
-          accountId: account.id,
-          data: { roles: globalRoles },
-        },
+        { id: account.id, data: { roles: globalRoles } },
         {
           onSuccess: () => {
             updateServiceLinks(account.id)
@@ -269,7 +282,7 @@ export const AccountModal = ({
           },
         },
         {
-          onSuccess: (newAccount) => {
+          onSuccess: ({ data: newAccount }) => {
             const nonEmptyServiceRoles = Object.entries(serviceLinkRoles).filter(
               ([, roles]) => Object.keys(roles).length > 0
             );
@@ -320,17 +333,13 @@ export const AccountModal = ({
     );
   };
 
-  const renderDomainScope = (service: Service) => {
-    const subscriptionDomains: string[] =
-      (service.subscription?.metadata?.domains as string[]) || [];
+  const renderDomainScope = (service: OrganizationService) => {
+    const subscriptionDomains = service.subscription?.metadata?.domains ?? [];
     if (subscriptionDomains.length === 0) return null;
 
     const currentRoles = getServiceLinkRolesDict(service.id);
-    const adminScope = currentRoles["admin"]?.scope || {};
-    const hasDomainScope = "domains" in adminScope;
-    const scopeDomains = hasDomainScope ? (adminScope.domains as string[]) : [];
     // No domains key = unrestricted = all checked
-    const isUnrestricted = !hasDomainScope;
+    const restrictedTo = currentRoles["admin"]?.scope.domains;
 
     return (
       <div className="dc__accounts__modal__roles__scope">
@@ -342,7 +351,7 @@ export const AccountModal = ({
             <Checkbox
               key={domain}
               label={domain}
-              checked={isUnrestricted || scopeDomains.includes(domain)}
+              checked={!restrictedTo || restrictedTo.includes(domain)}
               onChange={() =>
                 toggleScopeDomain(
                   service.id,
@@ -357,7 +366,7 @@ export const AccountModal = ({
     );
   };
 
-  const renderBalRoles = (service: Service) => {
+  const renderBalRoles = (service: OrganizationService) => {
     const channels = getBalChannels(getServiceLinkRolesDict(service.id));
     // The admin checkbox stands for "all channels".
     const checkedRoles =
@@ -391,7 +400,7 @@ export const AccountModal = ({
     );
   };
 
-  const renderServiceRoles = (service: Service) => {
+  const renderServiceRoles = (service: OrganizationService) => {
     const serviceRoles = getServiceRoles(service.type);
     // Skip services with no roles defined
     if (serviceRoles.length === 0) {
@@ -501,7 +510,7 @@ export const AccountModal = ({
                 label={t("accounts.fields.type")}
                 value={type}
                 clearable={false}
-                onChange={(e) => setType(e.target.value as string)}
+                onChange={(e) => setType(selectedValue(e.target.value) || "user")}
                 options={[
                   { label: t("accounts.filter.types.user"), value: "user" },
                   { label: t("accounts.filter.types.mailbox"), value: "mailbox" },

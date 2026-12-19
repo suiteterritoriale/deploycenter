@@ -1,8 +1,8 @@
 import {
-  DomainWebsiteConfig,
   Organization,
-  Service,
-} from "@/features/api/Repository";
+  OrganizationService,
+  SubscriptionMetadataWebsite,
+} from "@/features/api/gen";
 import {
   ServiceBlock,
   useServiceBlock,
@@ -24,7 +24,7 @@ const PREFIX = "organizations.services.types.domains";
  * {domains, website}.
  */
 export const DomainsServiceBlock = (props: {
-  service: Service;
+  service: OrganizationService;
   organization: Organization;
 }) => {
   const { t } = useTranslation();
@@ -34,19 +34,19 @@ export const DomainsServiceBlock = (props: {
 
   const subscription = props.service.subscription;
 
-  const domains = useMemo(() => {
-    const value = subscription?.metadata?.domains;
-    return Array.isArray(value) ? (value as string[]) : [];
-  }, [subscription?.metadata?.domains]);
+  const domains = useMemo(
+    () => subscription?.metadata?.domains ?? [],
+    [subscription?.metadata?.domains]
+  );
 
-  const website = useMemo(() => {
-    const value = subscription?.metadata?.website;
-    return (value ?? {}) as DomainWebsiteConfig;
-  }, [subscription?.metadata?.website]);
+  const website = useMemo<SubscriptionMetadataWebsite>(
+    () => subscription?.metadata?.website ?? {},
+    [subscription?.metadata?.website]
+  );
 
   const handleSave = (
     newDomains: string[],
-    newWebsite: DomainWebsiteConfig,
+    newWebsite: SubscriptionMetadataWebsite,
     options?: MutateOptions<unknown, unknown, unknown, unknown>
   ) => {
     if (newDomains.length > 0) {
@@ -65,7 +65,7 @@ export const DomainsServiceBlock = (props: {
   };
 
   // Activating without a single domain would subscribe to nothing.
-  const canActivateSubscription = async () => {
+  const canActivateSubscription = () => {
     if (domains.length === 0) {
       setShowDomainError(true);
       return false;
@@ -92,7 +92,7 @@ export const DomainsServiceBlock = (props: {
           )}
           <ServiceAttribute
             name={t(`${PREFIX}.domains.label`)}
-            interactive={!blockProps.isManagedByOtherOperator}
+            interactive={!blockProps.isReadOnly}
             onClick={() => domainsModal.open()}
             value={
               domains.length > 0 ? (

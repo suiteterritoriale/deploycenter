@@ -1,8 +1,9 @@
 import {
   Organization,
-  Service,
-  SERVICE_TYPE_PROCONNECT,
-} from "@/features/api/Repository";
+  OrganizationService,
+} from "@/features/api/gen";
+import { useOrganizationServices } from "@/hooks/useQueries";
+import { SERVICE_TYPE_PROCONNECT } from "@/features/services/types";
 import {
   ServiceBlock,
   useServiceBlock,
@@ -11,8 +12,7 @@ import { ServiceAttribute } from "../ServiceAttribute";
 import { ServiceAdminsFooter } from "../ServiceAdminsFooter";
 import { useTranslation } from "react-i18next";
 import { useMemo, useState } from "react";
-import { useOrganizationServices } from "@/hooks/useQueries";
-import { useOperatorContext } from "@/features/layouts/components/GlobalLayout";
+import { useOperatorContext } from "@/features/providers/operator";
 import { useAuth } from "@/features/auth/Auth";
 import { Icon, IconSize } from "@gouvfr-lasuite/ui-components";
 import { useModal } from "@gouvfr-lasuite/ui-components";
@@ -22,7 +22,7 @@ import { DomainSelectorModal } from "../DomainSelectorModal";
 const PREFIX = "organizations.services.types.messages";
 
 export const MessagesServiceBlock = (props: {
-  service: Service;
+  service: OrganizationService;
   organization: Organization;
 }) => {
   const { t } = useTranslation();
@@ -36,30 +36,20 @@ export const MessagesServiceBlock = (props: {
   // Get domains from subscription metadata if available
   // Returns undefined if not set, or the array (possibly empty) if explicitly configured
   const savedDomains = useMemo(() => {
-    const domainsData = props.service.subscription?.metadata?.domains;
-    if (Array.isArray(domainsData)) {
-      return domainsData as string[];
-    }
-    return undefined;
+    return props.service.subscription?.metadata?.domains;
   }, [props.service.subscription?.metadata?.domains]);
 
   // Fetch services to get ProConnect domains as default
-  const { data: services } = useOrganizationServices(
-    operatorId,
-    props.organization.id
-  );
+  const services = useOrganizationServices(operatorId, props.organization.id)
+    .data?.data;
 
   // Get default domains from all ProConnect services
   const proConnectDomains = useMemo(() => {
-    const proConnectServices = services?.results?.filter(
+    const proConnectServices = services?.results.filter(
       (s) => s.type === SERVICE_TYPE_PROCONNECT
     ) ?? [];
     const domains = proConnectServices.flatMap((s) => {
-      const pcDomains = s.subscription?.metadata?.domains;
-      if (Array.isArray(pcDomains)) {
-        return pcDomains as string[];
-      }
-      return [];
+      return s.subscription?.metadata?.domains ?? [];
     });
     return Array.from(new Set(domains)).sort();
   }, [services]);
@@ -69,7 +59,7 @@ export const MessagesServiceBlock = (props: {
   const hasDomains = domains.length > 0;
 
   // Block activation if no domains are configured
-  const canActivateSubscription = async () => {
+  const canActivateSubscription = () => {
     if (!hasDomains) {
       setShowDomainError(true);
       return false;
@@ -131,7 +121,7 @@ export const MessagesServiceBlock = (props: {
                   </span>
                 : t(`${PREFIX}.domains.empty`)
             }
-            interactive={!blockProps.isManagedByOtherOperator}
+            interactive={!blockProps.isReadOnly}
             onClick={() => domainModal.open()}
           />
           {showDomainError && !hasDomains && (

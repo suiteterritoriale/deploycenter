@@ -45,7 +45,7 @@ env.d/terraform
 
 # npm
 node_modules
-src/frontend/out/
+src/frontend/dist/
 tsconfig.tsbuildinfo
 src/frontend/.config
 src/frontend/.next

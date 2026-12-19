@@ -2,6 +2,7 @@
 API endpoints for Operator model.
 """
 
+from drf_spectacular.utils import extend_schema
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -51,6 +52,7 @@ class OperatorViewSet(viewsets.ReadOnlyModelViewSet):
     def get_serializer_class(self):
         return serializers.OperatorSerializer
 
+    @extend_schema(responses=serializers.ServiceLightListSerializer)
     @action(detail=True, methods=["get"])
     def services(self, request, pk=None):
         """Return the list of services configured for this operator."""

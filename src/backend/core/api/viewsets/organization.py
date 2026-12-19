@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.db.models import Prefetch
 
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import filters, viewsets
 from rest_framework import serializers as drf_serializers
 from rest_framework.decorators import action
@@ -32,6 +32,28 @@ logger = logging.getLogger(__name__)
 RPNT_FILTER_CRITERIA = frozenset({"a", "1.a", "2.a"})
 
 
+@extend_schema_view(
+    list=extend_schema(
+        parameters=[
+            OpenApiParameter("type", str),
+            OpenApiParameter(
+                "service",
+                int,
+                description="Only the organizations with an active subscription "
+                "of the operator to this service.",
+            ),
+            OpenApiParameter(
+                "rpnt",
+                str,
+                enum=sorted(
+                    [*RPNT_FILTER_CRITERIA, *(f"!{c}" for c in RPNT_FILTER_CRITERIA)]
+                ),
+                description='An RPNT criterion, "!" prefix for its negative.',
+            ),
+            OpenApiParameter("search", str),
+        ]
+    )
+)
 class OperatorOrganizationViewSet(viewsets.ReadOnlyModelViewSet):
     """ViewSet for Organization model nested in Operator model.
 
@@ -174,6 +196,10 @@ class OperatorOrganizationViewSet(viewsets.ReadOnlyModelViewSet):
         )
         return context
 
+    @extend_schema(
+        request=serializers.OperatorRoleSerializer,
+        responses=serializers.OperatorRoleSerializer,
+    )
     @action(detail=True, methods=["patch"], url_path="operator-role")
     def operator_role(self, request, *args, **kwargs):
         """Update the OperatorOrganizationRole settings for this org+operator."""

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke-test a frontend production image (runtime-prod or
-# runtime-distroless-prod: Caddy + the static export + lprobe). The script
+# runtime-distroless-prod: Caddy + the frontend build + lprobe). The script
 # picks the network mode from the daemon:
 # - bridge mode (normal Docker, Docker Desktop): publish port 8080 and
 #   reach the stub backend through host.docker.internal.
@@ -119,8 +119,7 @@ docker run --rm --network "container:$CID" --entrypoint /usr/bin/lprobe "$IMAGE"
   || fail "lprobe healthcheck command"
 echo "ok: lprobe healthcheck"
 
-# Static export routing: one HTML file per route, dynamic segments rewritten
-# to the files the Next export names after their parameters.
+# SPA routing: the client routes get the app shell, other paths a 404.
 assert_code 200 "SPA root" "$BASE/"
 assert_code 200 "static route" "$BASE/operators"
 assert_code 308 "trailing slash redirect" "$BASE/operators/"
@@ -129,6 +128,22 @@ assert_code 200 "nested dynamic route" "$BASE/operators/$UUID/organizations/$UUI
 assert_code 200 "organizations route" "$BASE/operators/$UUID/organizations"
 assert_code 200 "metrics route" "$BASE/operators/$UUID/metrics"
 assert_code 404 "unknown path" "$BASE/nope"
+assert_code 404 "missing bundle file" "$BASE/bundle/nope.js"
+# Responses are read into variables first: with pipefail, a grep -q that
+# stops reading early would fail the pipeline through curl's SIGPIPE.
+body=$(curl -s --max-time 10 "$BASE/operators/$UUID" || true)
+grep -q '<div id="root">' <<<"$body" || fail "dynamic route does not serve the app shell"
+echo "ok: dynamic route serves the app shell"
+body=$(curl -s --max-time 10 "$BASE/nope" || true)
+grep -q '<div id="root">' <<<"$body" || fail "404 does not serve the app shell"
+echo "ok: 404 serves the app shell"
+body=$(curl -s --max-time 10 "$BASE/" || true)
+BUNDLE=$(grep -o '/bundle/[^"]*\.js' <<<"$body" | head -n 1 || true)
+[ -n "$BUNDLE" ] || fail "no /bundle/ script in index.html"
+headers=$(curl -s -D - -o /dev/null --max-time 10 "$BASE$BUNDLE" || true)
+grep -qi 'cache-control: public, max-age=31536000, immutable' <<<"$headers" \
+  || fail "bundle file is not cached as immutable"
+echo "ok: bundle cached as immutable"
 
 # Proxy paths first: a 502 here means the container cannot reach the
 # stub (host firewall on the bridge, host.docker.internal:8000), not an

@@ -583,6 +583,15 @@ def test_api_organization_service_cannot_activate_required_services():
     assert response.status_code == 200
     content = response.json()
     assert content["can_activate"] is False
+    assert content["activation_blocked_reason"] == "missing_required_services"
+    assert content["missing_required_services"] == [
+        {
+            "id": service_required.id,
+            "name": "Service Required",
+            "instance_name": service_required.instance_name,
+            "type": service_required.type,
+        }
+    ]
 
     # Check that the subscription cannot be created
     response = client.patch(
@@ -699,6 +708,74 @@ def test_api_organization_service_can_activate_if_required_services_are_activate
     assert response.status_code == 200
     content = response.json()
     assert content["can_activate"] is True
+    assert content["activation_blocked_reason"] is None
+    assert content["missing_required_services"] == []
+
+
+def test_api_organization_services_page_size():
+    """The list takes page_size, so that more than 20 services fit in one page."""
+    user = factories.UserFactory()
+    client = APIClient()
+    client.force_login(user)
+    operator = factories.OperatorFactory()
+    factories.UserOperatorRoleFactory(user=user, operator=operator)
+    organization = factories.OrganizationFactory()
+    factories.OperatorOrganizationRoleFactory(
+        operator=operator, organization=organization
+    )
+    for _ in range(25):
+        factories.OperatorServiceConfigFactory(
+            operator=operator, service=factories.ServiceFactory()
+        )
+    url = f"/api/v1.0/operators/{operator.id}/organizations/{organization.id}/services/"
+
+    content = client.get(url).json()
+    assert content["count"] == 25
+    assert len(content["results"]) == 20
+
+    content = client.get(url, {"page_size": 100}).json()
+    assert len(content["results"]) == 25
+
+
+def test_api_organization_service_missing_required_services_lists_only_missing():
+    """Only the required services without an active subscription are listed,
+    whichever operator holds the active one."""
+    user = factories.UserFactory()
+    client = APIClient()
+    client.force_login(user)
+    operator = factories.OperatorFactory()
+    other_operator = factories.OperatorFactory()
+    factories.UserOperatorRoleFactory(user=user, operator=operator)
+
+    organization = factories.OrganizationFactory()
+    factories.OperatorOrganizationRoleFactory(
+        operator=operator, organization=organization
+    )
+
+    held_by_other = factories.ServiceFactory(name="Held by another operator")
+    inactive = factories.ServiceFactory(name="Inactive")
+    missing = factories.ServiceFactory(name="Missing")
+    factories.ServiceSubscriptionFactory(
+        organization=organization, service=held_by_other, operator=other_operator
+    )
+    factories.ServiceSubscriptionFactory(
+        organization=organization, service=inactive, operator=operator, is_active=False
+    )
+
+    service = factories.ServiceFactory(name="Service")
+    service.required_services.add(held_by_other, inactive, missing)
+    factories.OperatorServiceConfigFactory(operator=operator, service=service)
+
+    response = client.get(
+        f"/api/v1.0/operators/{operator.id}/organizations/{organization.id}/services/{service.id}/"
+    )
+    assert response.status_code == 200
+    content = response.json()
+    assert content["can_activate"] is False
+    assert sorted(s["name"] for s in content["missing_required_services"]) == [
+        "Inactive",
+        "Missing",
+    ]
 
 
 def test_api_services_exposed_config_only_whitelisted_keys():
@@ -885,7 +962,7 @@ def test_api_organization_service_commune_population_limits(
     if expected_reason:
         assert content["activation_blocked_reason"] == expected_reason
     else:
-        assert "activation_blocked_reason" not in content
+        assert content["activation_blocked_reason"] is None
 
 
 @pytest.mark.parametrize(
@@ -925,7 +1002,7 @@ def test_api_organization_service_epci_population_limits(
     if expected_reason:
         assert content["activation_blocked_reason"] == expected_reason
     else:
-        assert "activation_blocked_reason" not in content
+        assert content["activation_blocked_reason"] is None
 
 
 @pytest.mark.parametrize(
@@ -987,7 +1064,7 @@ def test_api_organization_service_operator_bypass_population_limits(
     content = response.json()
     assert content["can_activate"] is expected_can_activate
     if expected_can_activate:
-        assert "activation_blocked_reason" not in content
+        assert content["activation_blocked_reason"] is None
     else:
         assert content["activation_blocked_reason"] == "population_limit_exceeded"
 

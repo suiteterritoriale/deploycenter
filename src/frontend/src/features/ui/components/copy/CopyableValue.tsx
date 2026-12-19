@@ -59,7 +59,7 @@ export const CopyableValue = ({
         variant="secondary"
         color="neutral"
         className="dc__copyable__button"
-        onClick={handleCopy}
+        onClick={() => void handleCopy()}
         title={t(copied ? "common.copied" : "common.copy")}
         aria-label={t(copied ? "common.copied" : "common.copy")}
         icon={

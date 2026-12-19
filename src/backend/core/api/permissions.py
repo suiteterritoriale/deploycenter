@@ -251,9 +251,10 @@ class ServiceAuthenticationPermission(permissions.BasePermission):
             return False
 
         # Check if the service matches.
-        target_service = models.Service.objects.filter(
-            id=request.query_params.get("service_id")
-        ).first()
+        service_id = request.query_params.get("service_id", "")
+        if not (service_id.isascii() and service_id.isdigit()):
+            return False
+        target_service = models.Service.objects.filter(id=service_id).first()
         if not target_service:
             return False
 

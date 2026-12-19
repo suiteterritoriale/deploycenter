@@ -8,6 +8,7 @@
         "copied": "Copié"
       },
       "app_title": "Espace Opérateur",
+      "not_found": "Cette page n'existe pas.",
       "left_panel": {
         "aria_label": "Navigation principale",
         "organizations": "Adhérents",
@@ -129,8 +130,10 @@
             "content": "Êtes-vous sûr de vouloir transférer {{service}} pour {{organization}} vers l'opérateur {{operator}} ?"
           },
           "cannot_activate": "Ce service ne peut pas être activé pour cette collectivité.",
-          "population_limit_exceeded": "Ce service est uniquement disponible pour les communes de moins de 3 500 habitants ou les EPCI de moins de 15 000 habitants.",
-          "missing_required_services": "Ce service ne peut pas être activé pour cette collectivité. ProConnect est requis.",
+          "population_limit_exceeded": "Ce service est uniquement disponible pour les communes de moins de {{commune}} habitants ou les EPCI de moins de {{epci}} habitants.",
+          "population_limit_exceeded_commune": "Ce service est uniquement disponible pour les communes de moins de {{commune}} habitants.",
+          "population_limit_exceeded_epci": "Ce service est uniquement disponible pour les EPCI de moins de {{epci}} habitants et leurs communes.",
+          "missing_required_services": "Ce service ne peut pas être activé pour cette collectivité : il nécessite d'abord l'activation de {{services}}.",
           "values": {
             "users": "Utilisateurs"
           },

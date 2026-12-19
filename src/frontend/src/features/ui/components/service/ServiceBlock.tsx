@@ -1,39 +1,34 @@
-import {
-  Organization,
-  ServiceSubscription,
-  ServiceSubscriptionInput,
-} from "@/features/api/Repository";
+import { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { Service } from "@/features/api/Repository";
 import { Button, Switch, Tooltip, useModals } from "@gouvfr-lasuite/ui-components";
 import { Icon, IconSize, Spinner } from "@gouvfr-lasuite/ui-components";
 import { useEffect, useState } from "react";
+import { MutateOptions, useQueryClient } from "@tanstack/react-query";
+
+import { invalidateOrganizationServices } from "@/features/api/cache";
 import {
-  useMutationChangeOrganizationServiceSubscriptionOperator,
-  useMutationUpdateOrganizationServiceSubscription,
-} from "@/hooks/useQueries";
+  Organization,
+  OrganizationService,
+  OperatorsOrganizationsServicesSubscriptionPartialUpdateMutationResult,
+  OperatorsOrganizationsServicesSubscriptionPartialUpdateMutationVariables,
+  PatchedServiceSubscriptionRequest,
+  useOperatorsOrganizationsServicesSubscriptionChangeOperatorCreate,
+  useOperatorsOrganizationsServicesSubscriptionPartialUpdate,
+} from "@/features/api/gen";
 import { useAuth } from "@/features/auth/Auth";
-import { useOperatorContext } from "@/features/layouts/components/GlobalLayout";
-import { UseMutateFunction } from "@tanstack/react-query";
+import { useOperatorContext } from "@/features/providers/operator";
 import { errorToString } from "@/features/api/APIError";
 import {
   addToast,
   ToasterItem,
 } from "@/features/ui/components/toaster/Toaster";
-
-type SubscriptionMutationOptions = Parameters<
-  UseMutateFunction<
-    ServiceSubscription,
-    Error,
-    {
-      operatorId: string;
-      organizationId: string;
-      serviceId: string;
-      data: ServiceSubscriptionInput;
-    }
-  >
->[1];
 import { ServiceBlockEntitlements } from "@/features/ui/components/service/entitlements/ServiceBlockEntitlements";
+
+type SubscriptionMutationOptions = MutateOptions<
+  OperatorsOrganizationsServicesSubscriptionPartialUpdateMutationResult,
+  Error,
+  OperatorsOrganizationsServicesSubscriptionPartialUpdateMutationVariables
+>;
 
 export type EntitlementFields = {
   fields: Record<string, { type: string }>;
@@ -94,29 +89,66 @@ const ENTITLEMENTS_FIELDS: Record<
 
 const normalizeId = (id: string) => id.replaceAll("-", "").toLowerCase();
 
+/**
+ * Whether the subscription of the service belongs to another operator than
+ * the one of the URL. The id in the URL may be written without hyphens or in
+ * upper case, the API's is not.
+ */
+export const isManagedByOtherOperator = (
+  service: OrganizationService,
+  operatorId: string
+) =>
+  !!service.subscription?.operator_id &&
+  normalizeId(service.subscription.operator_id) !== normalizeId(operatorId);
+
+/** Why the population blocks the service, with the limits it has. */
+const populationLimitMessage = (t: TFunction, service: OrganizationService) => {
+  const { commune, epci } = service.config.population_limits ?? {};
+  const format = (limit: number) => limit.toLocaleString("fr-FR");
+  const key =
+    commune != null && epci != null
+      ? "population_limit_exceeded"
+      : commune != null
+        ? "population_limit_exceeded_commune"
+        : epci != null
+          ? "population_limit_exceeded_epci"
+          : "cannot_activate";
+  return t(`organizations.services.${key}`, {
+    commune: commune != null ? format(commune) : undefined,
+    epci: epci != null ? format(epci) : undefined,
+  });
+};
+
+/** Changes the subscription of a service, then refreshes the services. */
+export const useUpdateSubscription = () => {
+  const queryClient = useQueryClient();
+  return useOperatorsOrganizationsServicesSubscriptionPartialUpdate({
+    mutation: {
+      onSuccess: (_data, { operatorId, organizationId }) =>
+        invalidateOrganizationServices(queryClient, operatorId, organizationId),
+    },
+  });
+};
+
 export const useServiceBlock = (
-  service: Service,
+  service: OrganizationService,
   organization: Organization
 ) => {
   const [checked, setChecked] = useState(
-    service.subscription ? service.subscription.is_active : false
+    service.subscription?.is_active ?? false
   );
   const { mutate: updateOrganizationServiceSubscription } =
-    useMutationUpdateOrganizationServiceSubscription();
+    useUpdateSubscription();
   const { operatorId } = useOperatorContext();
 
-  // Check if subscription is managed by another operator. The id in the URL may be
-  // written without hyphens or in upper case, the API's is not.
-  const isManagedByOtherOperator =
-    !!service.subscription?.operator_id &&
-    normalizeId(service.subscription.operator_id) !== normalizeId(operatorId);
+  const managedByOtherOperator = isManagedByOtherOperator(service, operatorId);
 
   useEffect(() => {
-    setChecked(service.subscription ? service.subscription.is_active : false);
+    setChecked(service.subscription?.is_active ?? false);
   }, [service.subscription]);
 
   const onChangeSubscription = (
-    data: ServiceSubscriptionInput,
+    data: PatchedServiceSubscriptionRequest,
     options?: SubscriptionMutationOptions
   ) => {
     updateOrganizationServiceSubscription(
@@ -130,9 +162,9 @@ export const useServiceBlock = (
     );
   };
 
-  const canActivateSubscription = async () => {
-    return true;
-  };
+  // Whether the switch may turn on; a service block that needs something
+  // first (domains) overrides it and says what is missing.
+  const canActivateSubscription = (): boolean => true;
 
   const entitlementsFields =
     ENTITLEMENTS_FIELDS[service.type]?.entitlements || {};
@@ -145,12 +177,16 @@ export const useServiceBlock = (
     onChangeSubscription,
     canActivateSubscription,
     entitlementsFields,
-    isManagedByOtherOperator,
+    isManagedByOtherOperator: managedByOtherOperator,
+    // The API refuses changes to these subscriptions with a 403.
+    isReadOnly:
+      managedByOtherOperator ||
+      service.operator_config?.externally_managed === true,
   };
 };
 
 export type ServiceBlockProps = {
-  service: Service;
+  service: OrganizationService;
   organization: Organization;
   content?: React.ReactNode;
   footer?: React.ReactNode;
@@ -158,7 +194,7 @@ export type ServiceBlockProps = {
   showGoto?: boolean;
   entitlementsFields?: EntitlementsFields;
   confirmationText?: React.ReactNode;
-  getActivationData?: () => ServiceSubscriptionInput;
+  getActivationData?: () => PatchedServiceSubscriptionRequest;
   showEntitlementsBeforeSubscription?: boolean;
 } & ReturnType<typeof useServiceBlock>;
 
@@ -172,16 +208,31 @@ export const ServiceBlock = (props: ServiceBlockProps) => {
   // also transfer through the API, but the holder's role is not known here.
   const isSuperUser = user?.is_superuser ?? false;
   const isAdminOfOperator = operator?.user_role === "admin";
+  const queryClient = useQueryClient();
   const changeOperator =
-    useMutationChangeOrganizationServiceSubscriptionOperator();
+    useOperatorsOrganizationsServicesSubscriptionChangeOperatorCreate({
+      mutation: {
+        onSuccess: (_data, { operatorId, organizationId }) =>
+          invalidateOrganizationServices(
+            queryClient,
+            operatorId,
+            organizationId
+          ),
+      },
+    });
   // A change of the subscription is in flight (see the switch below).
   const [isChanging, setIsChanging] = useState(false);
   const isExternallyManaged =
     props.service.operator_config?.externally_managed === true;
   const isPopulationLimitExceeded =
     props.service.activation_blocked_reason === "population_limit_exceeded";
-  const isMissingRequiredServices =
-    props.service.activation_blocked_reason === "missing_required_services";
+  const missingServiceNames = props.service.missing_required_services
+    .map((service) =>
+      service.instance_name
+        ? `${service.name} (${service.instance_name})`
+        : service.name
+    )
+    .join(", ");
   const canSwitch =
     !isExternallyManaged &&
     props.service.can_activate &&
@@ -203,12 +254,75 @@ export const ServiceBlock = (props: ServiceBlockProps) => {
   const disabledReason = isExternallyManaged
     ? t("organizations.services.externally_managed")
     : isPopulationLimitExceeded
-      ? t("organizations.services.population_limit_exceeded")
-      : isMissingRequiredServices
-        ? t("organizations.services.missing_required_services")
+      ? populationLimitMessage(t, props.service)
+      : missingServiceNames
+        ? t("organizations.services.missing_required_services", {
+            services: missingServiceNames,
+          })
         : props.isManagedByOtherOperator
           ? t("organizations.services.managed_by_other_operator")
           : t("organizations.services.cannot_activate");
+
+  // The switch only moves once the API has confirmed: activating can involve a
+  // call to an external service (ProConnect) that fails.
+  const change = (data: PatchedServiceSubscriptionRequest, checked: boolean) => {
+    setIsChanging(true);
+    props.onChangeSubscription(data, {
+      onSuccess: () => props.setChecked(checked),
+      onError: (error) => {
+        addToast(
+          <ToasterItem type="error">
+            <span>{errorToString(error)}</span>
+          </ToasterItem>
+        );
+      },
+      onSettled: () => setIsChanging(false),
+    });
+  };
+
+  const onSwitch = async (checked: boolean) => {
+    if (checked) {
+      if (!props.canActivateSubscription()) {
+        return;
+      }
+      const decision = await modals.confirmationModal({
+        children: props.confirmationText,
+      });
+      if (decision === "yes") {
+        const activationData = props.getActivationData?.() ?? {};
+        change({ ...activationData, is_active: true }, true);
+      }
+    } else {
+      const decision = await modals.deleteConfirmationModal({
+        title: t("organizations.services.disable_modal.title"),
+        children: t("organizations.services.disable_modal.content", {
+          service: props.service.name,
+        }),
+      });
+      if (decision === "delete") {
+        change({ is_active: false }, false);
+      }
+    }
+  };
+
+  const onTransfer = async () => {
+    const decision = await modals.confirmationModal({
+      children: t("organizations.services.change_operator_modal.content", {
+        service: props.service.name,
+        organization: props.organization.name,
+        operator: operator?.name,
+      }),
+    });
+    if (decision !== "yes") {
+      return;
+    }
+    // Errors are toasted by the global mutation handler.
+    changeOperator.mutate({
+      operatorId,
+      organizationId: props.organization.id,
+      serviceId: props.service.id,
+    });
+  };
 
   return (
     <div
@@ -259,47 +373,7 @@ export const ServiceBlock = (props: ServiceBlockProps) => {
             <Switch
               checked={props.checked}
               disabled={isChanging}
-              onChange={async (e) => {
-                // The switch only moves once the API has confirmed: activating can
-                // involve a call to an external service (ProConnect) that fails.
-                const change = (data: ServiceSubscriptionInput, checked: boolean) => {
-                  setIsChanging(true);
-                  props.onChangeSubscription(data, {
-                    onSuccess: () => props.setChecked(checked),
-                    onError: (error) => {
-                      addToast(
-                        <ToasterItem type="error">
-                          <span>{errorToString(error)}</span>
-                        </ToasterItem>
-                      );
-                    },
-                    onSettled: () => setIsChanging(false),
-                  });
-                };
-                if (e.target.checked) {
-                  if (!(await props.canActivateSubscription())) {
-                    return;
-                  }
-                  const decision = await modals.confirmationModal({
-                    children: props.confirmationText,
-                  });
-                  if (decision === "yes") {
-                    const activationData = props.getActivationData?.() ?? {};
-                    change({ ...activationData, is_active: true }, true);
-                  }
-                } else {
-                  const decision = await modals.deleteConfirmationModal({
-                    title: t("organizations.services.disable_modal.title"),
-                    children: t(
-                      "organizations.services.disable_modal.content",
-                      { service: props.service.name }
-                    ),
-                  });
-                  if (decision === "delete") {
-                    change({ is_active: false }, false);
-                  }
-                }
-              }}
+              onChange={(e) => void onSwitch(e.target.checked)}
             />
           </div>
         ) : (
@@ -355,24 +429,7 @@ export const ServiceBlock = (props: ServiceBlockProps) => {
             color="neutral"
             size="nano"
             disabled={changeOperator.isPending}
-            onClick={async () => {
-              const decision = await modals.confirmationModal({
-                children: t("organizations.services.change_operator_modal.content", {
-                  service: props.service.name,
-                  organization: props.organization.name,
-                  operator: operator?.name,
-                }),
-              });
-              if (decision !== "yes") {
-                return;
-              }
-              // Errors are toasted by the global mutation handler.
-              changeOperator.mutate({
-                operatorId,
-                organizationId: props.organization.id,
-                serviceId: props.service.id,
-              });
-            }}
+            onClick={() => void onTransfer()}
           >
             {t("organizations.services.change_operator", {
               operator: operator?.name,
