@@ -13,6 +13,7 @@
         "organizations": "Adhérents",
         "metrics": "Métriques",
         "add_organizations": "Ajouter des adhérents",
+        "convention": "Espace convention",
         "beta": "Bêta"
       },
       "add_organizations": {
@@ -507,6 +508,36 @@
           "mailbox": "Boîte mail",
           "organization": "Organisation",
           "none": "Organisation (sans compte)"
+        }
+      },
+      "convention": {
+        "title": "Espace convention",
+        "subtitle": "Suivez l'usage de vos services et le coût associé",
+        "tabs": {
+          "all": "Tous les services"
+        },
+        "granularity": {
+          "day": "Jour",
+          "month": "Mois",
+          "year": "Année"
+        },
+        "unit": {
+          "gb": "Go",
+          "eur": "€"
+        },
+        "tiles": {
+          "current_storage": "Stockage actuel",
+          "previous_fee": "Coût du mois précédent",
+          "current_fee": "Coût du mois en cours (à date)"
+        },
+        "chart": {
+          "loading": "Chargement…",
+          "error": "Impossible de charger l'usage",
+          "no_data": "Aucune donnée d'usage pour le moment",
+          "no_fee": "Coût indisponible : un tarif manque pour au moins un service sur la période",
+          "storage": "Stockage",
+          "fee": "Coût",
+          "days": "{{count}} jour(s) de données"
         }
       }
     }

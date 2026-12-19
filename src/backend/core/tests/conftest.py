@@ -9,6 +9,12 @@ TEAM = "team"
 VIA = [USER, TEAM]
 
 
+@pytest.fixture(autouse=True)
+def no_retry_backoff(monkeypatch):
+    """Retry the metrics requests without waiting."""
+    monkeypatch.setattr("core.tasks.metrics.RETRY_BACKOFF_SECONDS", 0)
+
+
 @pytest.fixture
 def mock_user_teams():
     """Mock for the "teams" property on the User model."""

@@ -8,18 +8,52 @@ import csv
 import io
 import logging
 import time
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
 
-from django.db import IntegrityError
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 import requests
 from celery import shared_task
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
-from ..models import Account, Metric, Organization, Service
+from ..models import Account, Metric, Organization, Service, ServiceSubscription
 
 logger = logging.getLogger(__name__)
+
+REQUEST_TIMEOUT_SECONDS = 30
+
+# Retries of the requests made by the scheduled scrapes, on connection errors,
+# timeouts and these statuses. The waits are 0, then 10 and 20 seconds.
+# Retry-After is ignored so a service cannot hold the job for hours.
+RETRY_ATTEMPTS = 3
+RETRY_BACKOFF_SECONDS = 5
+RETRY_STATUSES = (429, 500, 502, 503, 504)
+
+# Pause between two organizations requested one by one, like the pause between
+# two pages.
+ORGANIZATION_PAUSE_SECONDS = 1
+
+# Failures in a row, after retries, after which the remaining organizations of
+# a service are not requested: the service is most likely down.
+MAX_CONSECUTIVE_FAILURES = 5
+
+# Metric.value holds 20 digits, 6 of them decimals.
+METRIC_VALUE_LIMIT = Decimal(10) ** 14
+METRIC_VALUE_STEP = Decimal("0.000001")
+
+# The item account keys read by `_resolve_account`, and their Account field.
+ACCOUNT_FIELDS = {"type": "type", "id": "external_id", "email": "email"}
+
+# Items held before they are stored while requesting organizations one by one.
+STORE_BATCH_SIZE = 1000
+
+# The item fields read by `_extract_org_identifiers`.
+ORGANIZATION_ID_KEYS = ("siret", "siren", "insee", "autodetect_id")
 
 
 @shared_task
@@ -100,7 +134,7 @@ def scrape_service_metrics(service_id: int):
         service = Service.objects.get(id=service_id)
         logger.info("Scraping metrics for service: %s", service)
 
-        metrics_data = fetch_metrics_from_service(service)
+        metrics_data = fetch_metrics_from_service(service, retry=True)
 
         if metrics_data:
             metrics_stored = store_service_metrics(
@@ -151,8 +185,204 @@ def scrape_service_usage_metrics(service: Service, filters: Dict[str, Any] = Non
         store_service_metrics(service, metrics_data)
 
 
+@shared_task
+def scrape_all_organization_usage_metrics():
+    """
+    Scrape the organization-level usage metrics of the services that cannot
+    list them in bulk (Celery task).
+
+    A service opts in with `usage_metrics_org_scrape` in its config. Each
+    organization with an active subscription is then requested on its own, which
+    can take a while.
+    """
+    results = []
+    for service in Service.objects.filter(is_active=True):
+        if (service.config or {}).get("usage_metrics_org_scrape"):
+            results.append(scrape_organization_usage_metrics(service))
+    return {"service_results": results, "timestamp": timezone.now().isoformat()}
+
+
+def _check_items(items: List[Dict[str, Any]], siret: str) -> None:
+    """Raise ValueError unless every item is about the organization `siret`, has
+    an account that can be stored, and every metric value can be stored in
+    `Metric.value`."""
+    key_length = Metric._meta.get_field("key").max_length  # pylint: disable=protected-access # noqa: SLF001
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError(f"Unexpected metrics item of type {type(item).__name__}")
+        identifiers = [item.get(key) for key in ORGANIZATION_ID_KEYS]
+        if any(
+            value is not None and not isinstance(value, str) for value in identifiers
+        ):
+            raise ValueError("Organization identifier is not a string")
+        if not any(identifiers):
+            raise ValueError("Metrics item without organization identifier")
+        if _extract_org_identifiers(item)[0] != siret:
+            raise ValueError("Metrics item about another organization")
+        _check_account(item.get("account"))
+        metrics = item.get("metrics")
+        if metrics is None:
+            continue
+        if not isinstance(metrics, dict):
+            raise ValueError(f"Unexpected metrics of type {type(metrics).__name__}")
+        for name, value in metrics.items():
+            if len(name) > key_length:
+                raise ValueError("Metric name is too long")
+            if value is None:
+                continue
+            try:
+                number = Decimal(str(value))
+            except InvalidOperation as e:
+                raise ValueError(f"Metric {name} is not a number: {value!r}") from e
+            # copy_abs does not round, so it cannot overflow. The value is
+            # stored rounded to its decimals, which can reach the limit.
+            if (
+                not number.is_finite()
+                or number.copy_abs() >= METRIC_VALUE_LIMIT
+                or number.quantize(METRIC_VALUE_STEP, rounding=ROUND_HALF_UP).copy_abs()
+                >= METRIC_VALUE_LIMIT
+            ):
+                raise ValueError(f"Metric {name} is out of range: {value!r}")
+
+
+def _check_account(account: Any) -> None:
+    """Raise ValueError unless the account of an item can be stored."""
+    if account is None:
+        return
+    if not isinstance(account, dict):
+        raise ValueError(f"Unexpected account of type {type(account).__name__}")
+    for key, field in ACCOUNT_FIELDS.items():
+        value = account.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise ValueError(f"Account {key} is not a string")
+        meta = Account._meta  # pylint: disable=protected-access # noqa: SLF001
+        if len(value) > meta.get_field(field).max_length:
+            raise ValueError(f"Account {key} is too long")
+
+
+def scrape_organization_usage_metrics(service: Service) -> Dict[str, Any]:
+    """
+    Request the usage endpoint once per organization with an active
+    subscription to the service, and store what it returns.
+
+    A failing organization is logged and skipped, it does not stop the others:
+    its stored value stays as it was, and the history carries it over. Nothing
+    is swept here. After MAX_CONSECUTIVE_FAILURES failures in a row showing the
+    service is unavailable, the remaining organizations are skipped the same way.
+    """
+    if not (service.config or {}).get("usage_metrics_endpoint"):
+        logger.error("No usage metrics endpoint configured for service %s", service)
+        return {"service": str(service), "status": "error", "organizations": 0}
+
+    sirets = list(
+        ServiceSubscription.objects.filter(service=service, is_active=True)
+        .exclude(organization__siret__isnull=True)
+        .exclude(organization__siret="")
+        .values_list("organization__siret", flat=True)
+        .order_by("organization__siret")
+        .distinct()
+    )
+
+    items: List[Dict[str, Any]] = []
+    failed = 0
+    consecutive_failures = 0
+    skipped = 0
+    stored = 0
+    for index, siret in enumerate(sirets):
+        if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+            skipped = len(sirets) - index
+            logger.error(
+                "Service %s unavailable after %d failures in a row, "
+                "%d organizations not requested",
+                service,
+                consecutive_failures,
+                skipped,
+            )
+            break
+        if index:
+            time.sleep(ORGANIZATION_PAUSE_SECONDS)
+        try:
+            fetched = fetch_usage_metrics_from_service(
+                service,
+                {
+                    "account_type": "organization",
+                    "account_id_key": "siret",
+                    "account_id_value": siret,
+                },
+                retry=True,
+            )
+            # Checked before joining the batch: one bad item would make the
+            # whole batch fail to store.
+            _check_items(fetched, siret)
+            items.extend(fetched)
+            consecutive_failures = 0
+        except (requests.RequestException, ValueError, KeyError) as e:
+            failed += 1
+            consecutive_failures = consecutive_failures + 1 if _is_unavailable(e) else 0
+            logger.error(
+                "Error fetching usage metrics of organization %s for service %s: %s",
+                siret,
+                service,
+                str(e),
+            )
+        if len(items) >= STORE_BATCH_SIZE:
+            stored += store_service_metrics(service, items)
+            items = []
+    if items:
+        stored += store_service_metrics(service, items)
+
+    logger.info(
+        "Organization usage metrics for service %s: %d organizations, "
+        "%d failed, %d skipped",
+        service,
+        len(sirets),
+        failed,
+        skipped,
+    )
+    return {
+        "service": str(service),
+        "status": "error" if skipped else "success",
+        "organizations": len(sirets),
+        "failed": failed,
+        "skipped": skipped,
+        "metrics_stored": stored,
+    }
+
+
+def _is_unavailable(error: Exception) -> bool:
+    """Whether a failed request shows the service is unavailable, rather than
+    unable to answer for one organization (a 4xx or an invalid item)."""
+    if isinstance(error, requests.HTTPError):
+        status = error.response.status_code if error.response is not None else None
+        return status is None or status >= 500 or status == 429
+    return isinstance(error, requests.RequestException)
+
+
+def _get(url: str, headers: Dict[str, str], retry: bool) -> requests.Response:
+    """GET a metrics URL, retrying transient errors when `retry` is set."""
+    if not retry:
+        return requests.get(url, headers=headers, timeout=REQUEST_TIMEOUT_SECONDS)
+    adapter = HTTPAdapter(
+        max_retries=Retry(
+            total=RETRY_ATTEMPTS,
+            status_forcelist=RETRY_STATUSES,
+            allowed_methods={"GET"},
+            backoff_factor=RETRY_BACKOFF_SECONDS,
+            respect_retry_after_header=False,
+            # The last response is returned, for raise_for_status to report.
+            raise_on_status=False,
+        )
+    )
+    with requests.Session() as session:
+        session.mount("http://", adapter)
+        session.mount("https://", adapter)
+        return session.get(url, headers=headers, timeout=REQUEST_TIMEOUT_SECONDS)
+
+
 def fetch_usage_metrics_from_service(
-    service: Service, filters: Dict[str, Any] = None
+    service: Service, filters: Dict[str, Any] = None, retry: bool = False
 ) -> List[Dict[str, Any]]:
     """
     Fetch usage metrics from a service's usage metrics endpoint.
@@ -160,6 +390,7 @@ def fetch_usage_metrics_from_service(
     Args:
         service: Service to fetch usage metrics from
         filters: Filters to apply to the usage metrics
+        retry: Retry transient errors, for the scheduled scrapes only
     Returns:
         List of usage metrics data dictionaries
     """
@@ -174,16 +405,23 @@ def fetch_usage_metrics_from_service(
         return []
 
     return fetch_metrics_from_endpoint(
-        service, usage_metrics_endpoint, filters, config_prefix="usage_metrics"
+        service,
+        usage_metrics_endpoint,
+        filters,
+        config_prefix="usage_metrics",
+        retry=retry,
     )
 
 
-def fetch_metrics_from_service(service: Service) -> List[Dict[str, Any]]:
+def fetch_metrics_from_service(
+    service: Service, retry: bool = False
+) -> List[Dict[str, Any]]:
     """
     Fetch metrics from a service's metrics endpoint or CSV file.
 
     Args:
         service: Service to fetch metrics from
+        retry: Retry transient errors, for the scheduled scrapes only
 
     Returns:
         List of metrics data dictionaries
@@ -195,10 +433,10 @@ def fetch_metrics_from_service(service: Service) -> List[Dict[str, Any]]:
     metrics_endpoint = service.config.get("metrics_endpoint")
 
     if metrics_csv:
-        return fetch_metrics_from_csv(service, metrics_csv)
+        return fetch_metrics_from_csv(service, metrics_csv, retry=retry)
 
     if metrics_endpoint:
-        return fetch_metrics_from_endpoint(service, metrics_endpoint)
+        return fetch_metrics_from_endpoint(service, metrics_endpoint, retry=retry)
 
     logger.warning("No metrics endpoint or CSV configured for service %s", service.name)
     return []
@@ -209,6 +447,7 @@ def fetch_metrics_from_endpoint(
     metrics_endpoint: str,
     filters: Dict[str, Any] = None,
     config_prefix: str = "metrics",
+    retry: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     Fetch metrics from a service's metrics endpoint with pagination support.
@@ -221,6 +460,7 @@ def fetch_metrics_from_endpoint(
             and request settings for this endpoint ("metrics" or "usage_metrics").
             Credentials are never shared between the two endpoints: the usage
             endpoint reads only `usage_metrics_*` keys and falls back to nothing.
+        retry: Retry transient errors, for the scheduled scrapes only
 
     Returns:
         List of metrics data dictionaries
@@ -256,7 +496,7 @@ def fetch_metrics_from_endpoint(
 
         # Make request to metrics endpoint. Errors propagate: callers must
         # treat any failure as "fetch incomplete" and skip the stale-row sweep.
-        response = requests.get(paginated_url, headers=headers, timeout=30)
+        response = _get(paginated_url, headers, retry)
         response.raise_for_status()
 
         # Parse response
@@ -264,14 +504,24 @@ def fetch_metrics_from_endpoint(
 
         if isinstance(data, list):
             data = {"results": data, "count": len(data)}
+        if not isinstance(data, dict):
+            raise ValueError(
+                f"Unexpected metrics response of type {type(data).__name__}"
+            )
 
         # Extract pagination info
         count = data.get("count", 0)
         results = data.get("results", [])
+        if not isinstance(results, list):
+            raise ValueError(
+                f"Unexpected metrics results of type {type(results).__name__}"
+            )
 
         if not results:
             logger.info("No more results at offset %d", offset)
             break
+        if not isinstance(count, int):
+            raise ValueError(f"Unexpected metrics count of type {type(count).__name__}")
 
         # Add results to our collection
         all_metrics.extend(results)
@@ -298,13 +548,16 @@ def fetch_metrics_from_endpoint(
     return all_metrics
 
 
-def fetch_metrics_from_csv(service: Service, metrics_csv: str) -> List[Dict[str, Any]]:
+def fetch_metrics_from_csv(
+    service: Service, metrics_csv: str, retry: bool = False
+) -> List[Dict[str, Any]]:
     """
     Fetch metrics from a CSV file with mapping configuration.
 
     Args:
         service: Service to fetch metrics from
         metrics_csv: URL or path to the CSV file
+        retry: Retry transient errors, for the scheduled scrapes only
 
     Returns:
         List of metrics data dictionaries
@@ -331,7 +584,7 @@ def fetch_metrics_from_csv(service: Service, metrics_csv: str) -> List[Dict[str,
 
     # Errors propagate: callers must treat any failure as "fetch incomplete"
     # and skip the stale-row sweep.
-    response = requests.get(metrics_csv, headers=headers, timeout=30)
+    response = _get(metrics_csv, headers, retry)
     response.raise_for_status()
 
     csv_content = response.text
@@ -476,12 +729,14 @@ def _resolve_account(
             account.save(update_fields=["email", "updated_at"])
     else:
         try:
-            account = Account.objects.create(
-                external_id=account_id,
-                type=account_type,
-                organization=organization,
-                email=account_email,
-            )
+            # A savepoint, so the lookup below still works inside a transaction.
+            with transaction.atomic():
+                account = Account.objects.create(
+                    external_id=account_id,
+                    type=account_type,
+                    organization=organization,
+                    email=account_email,
+                )
         except IntegrityError:
             logger.debug(
                 "Account creation race condition, re-fetching: external_id=%s",
@@ -600,7 +855,10 @@ def store_service_metrics(
                 "id"
             ):
                 account_data["id"] = organization.siret
-            account = _resolve_account(service, organization, account_data)
+            # An account that cannot be saved (invalid email, or conflicting
+            # with another account) only skips this item.
+            with transaction.atomic():
+                account = _resolve_account(service, organization, account_data)
 
             # Extract metrics
             metrics = item.get("metrics", {})
@@ -625,7 +883,7 @@ def store_service_metrics(
                     timestamp=timestamp,
                 )
 
-        except (ValueError, KeyError, TypeError) as e:
+        except (ValueError, KeyError, TypeError, ValidationError, IntegrityError) as e:
             logger.error("Error processing metrics for %s: %s", item, str(e))
             continue
 
