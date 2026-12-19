@@ -1,387 +1,65 @@
-import {
-  getOperator,
-  getOrganizationServices,
-  getOperatorOrganizations,
-  updateOrganizationServiceSubscription,
-  changeOrganizationServiceSubscriptionOperator,
-  ServiceSubscriptionInput,
-  getOrganizationAccounts,
-  createOrganizationAccount,
-  updateAccount,
-  deleteAccount,
-  updateAccountServiceLink,
-  Account,
-  getOperatorServices,
-  updateOperatorOrganizationRole,
-  updateOrganizationProconnectDomains,
-  checkDomains,
-  DomainCheck,
-  getOperatorMetrics,
-  getOperatorMetricKeys,
-  getOperatorUsage,
-  MetricsParams,
-  getOperatorAddOrganizations,
-  previewAddOrganizations,
-  addOrganizations,
-  UsageParams,
-} from "@/features/api/Repository";
-import { getOrganization } from "@/features/api/Repository";
 import { useEffect, useState } from "react";
+import { useQueries, useQuery } from "@tanstack/react-query";
+
 import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+  DomainCheckEntry,
+  domainsCheck,
+  getDomainsCheckUrl,
+  getOperatorsOrganizationsAccountsListQueryOptions,
+  useOperatorsOrganizationsServicesList,
+  WebsiteModeEnum,
+} from "@/features/api/gen";
 
-export const useOperator = (operatorId: string) => {
-  return useQuery({
-    queryKey: ["operators", operatorId],
-    queryFn: () => getOperator(operatorId),
-    enabled: !!operatorId,
-  });
-};
+// The list is paginated, and the UI shows every service at once.
+const ORGANIZATION_SERVICES_PAGE_SIZE = 100;
 
-export const useOperatorServices = (operatorId: string) => {
-  return useQuery({
-    queryKey: ["operators", operatorId, "services"],
-    queryFn: () => getOperatorServices(operatorId),
-    enabled: !!operatorId,
-  });
-};
-
-export const useOrganization = (operatorId: string, organizationId: string) => {
-  return useQuery({
-    queryKey: ["operators", operatorId, "organizations", organizationId],
-    queryFn: () => getOrganization(operatorId, organizationId),
-  });
-};
-
-export const useOperatorOrganizations = (
-  operatorId: string,
-  params: Parameters<typeof getOperatorOrganizations>[1],
-  enabled = true,
-) => {
-  return useQuery({
-    queryKey: [
-      "operators",
-      operatorId,
-      "organizations",
-      JSON.stringify(params),
-    ],
-    queryFn: () => getOperatorOrganizations(operatorId, params),
-    enabled: enabled && !!operatorId,
-    // Searching and paging change the key. Without this the data drops to
-    // undefined for the length of the request, which blanks the list being
-    // read and, in the metrics dropdown, unmounts the search box mid-word.
-    placeholderData: keepPreviousData,
-  });
-};
-
+/**
+ * The services of an organization, as seen by an operator. Every caller goes
+ * through here, so that they share one query and one cache entry.
+ */
 export const useOrganizationServices = (
   operatorId: string,
   organizationId: string,
-) => {
-  return useQuery({
-    queryKey: [
-      "operators",
-      operatorId,
-      "organizations",
-      organizationId,
-      "services",
-    ],
-    queryFn: () => getOrganizationServices(operatorId, organizationId),
+) =>
+  useOperatorsOrganizationsServicesList(operatorId, organizationId, {
+    page_size: ORGANIZATION_SERVICES_PAGE_SIZE,
   });
-};
 
-export const useMutationUpdateOrganizationServiceSubscription = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      operatorId,
-      organizationId,
-      serviceId,
-      data,
-    }: {
-      operatorId: string;
-      organizationId: string;
-      serviceId: string;
-      data: ServiceSubscriptionInput;
-    }) => {
-      return updateOrganizationServiceSubscription(
-        operatorId,
-        organizationId,
-        serviceId,
-        data,
-      );
-    },
-    onSuccess: (data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: [
-          "operators",
-          variables.operatorId,
-          "organizations",
-          variables.organizationId,
-          "services",
-        ],
-      });
-    },
-  });
-};
-
-export const useMutationChangeOrganizationServiceSubscriptionOperator = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      operatorId,
-      organizationId,
-      serviceId,
-    }: {
-      operatorId: string;
-      organizationId: string;
-      serviceId: string;
-    }) => {
-      return changeOrganizationServiceSubscriptionOperator(
-        operatorId,
-        organizationId,
-        serviceId,
-      );
-    },
-    onSuccess: (data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: [
-          "operators",
-          variables.operatorId,
-          "organizations",
-          variables.organizationId,
-          "services",
-        ],
-      });
-    },
-  });
-};
-
-export const useOrganizationAccounts = (
-  operatorId: string,
-  organizationId: string,
-  params: Parameters<typeof getOrganizationAccounts>[2],
-) => {
-  return useQuery({
-    queryKey: [
-      "operators",
-      operatorId,
-      "organizations",
-      organizationId,
-      "accounts",
-      JSON.stringify(params),
-    ],
-    queryFn: () => getOrganizationAccounts(operatorId, organizationId, params),
-  });
-};
-
-export const useMutationCreateAccount = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      operatorId,
-      organizationId,
-      data,
-    }: {
-      operatorId: string;
-      organizationId: string;
-      data: Parameters<typeof createOrganizationAccount>[2];
-    }) => {
-      return createOrganizationAccount(operatorId, organizationId, data);
-    },
-    onSuccess: (data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: [
-          "operators",
-          variables.operatorId,
-          "organizations",
-          variables.organizationId,
-          "accounts",
-        ],
-      });
-    },
-  });
-};
-
-export const useMutationUpdateAccount = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      accountId,
-      data,
-    }: {
-      operatorId: string;
-      organizationId: string;
-      accountId: string;
-      data: Partial<Pick<Account, "roles">>;
-    }) => {
-      return updateAccount(accountId, data);
-    },
-    onSuccess: (data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: [
-          "operators",
-          variables.operatorId,
-          "organizations",
-          variables.organizationId,
-          "accounts",
-        ],
-      });
-    },
-  });
-};
-
-export const useMutationDeleteAccount = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      accountId,
-    }: {
-      operatorId: string;
-      organizationId: string;
-      accountId: string;
-    }) => {
-      return deleteAccount(accountId);
-    },
-    onSuccess: (data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: [
-          "operators",
-          variables.operatorId,
-          "organizations",
-          variables.organizationId,
-          "accounts",
-        ],
-      });
-    },
-  });
-};
-
-export const useMutationUpdateAccountServiceLink = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      accountId,
-      serviceId,
-      data,
-    }: {
-      operatorId: string;
-      organizationId: string;
-      accountId: string;
-      serviceId: string;
-      data: { roles: Record<string, { scope?: Record<string, unknown> }> };
-    }) => {
-      return updateAccountServiceLink(accountId, serviceId, data);
-    },
-    onSuccess: (data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: [
-          "operators",
-          variables.operatorId,
-          "organizations",
-          variables.organizationId,
-          "accounts",
-        ],
-      });
-    },
-  });
-};
-
+/**
+ * The number of global admins of an organization, and of admins of one of its
+ * services. The accounts queries they come from are refreshed with the others
+ * of the organization.
+ */
 export const useServiceAdminCount = (
   operatorId: string,
   organizationId: string,
-  serviceId: string,
+  serviceId: number,
   includeServiceCount: boolean = true,
 ) => {
-  return useQuery({
-    // Nested under the "accounts" namespace so existing account mutations
-    // (which invalidate [..., "accounts"]) also refresh these counts.
-    queryKey: [
-      "operators",
-      operatorId,
-      "organizations",
-      organizationId,
-      "accounts",
-      serviceId,
-      "serviceAdminCount",
-      includeServiceCount,
+  const enabled = !!operatorId && !!organizationId && !!serviceId;
+  const [globalAdmins, serviceAdmins] = useQueries({
+    queries: [
+      getOperatorsOrganizationsAccountsListQueryOptions(
+        operatorId,
+        organizationId,
+        { role: "org.admin" },
+        { query: { enabled } },
+      ),
+      // Only fetched when it will be displayed.
+      getOperatorsOrganizationsAccountsListQueryOptions(
+        operatorId,
+        organizationId,
+        { role: `service.${serviceId}.admin` },
+        { query: { enabled: enabled && includeServiceCount } },
+      ),
     ],
-    queryFn: async () => {
-      // Only fetch the per-service count when it will actually be displayed.
-      const [globalAdmins, serviceAdmins] = await Promise.all([
-        getOrganizationAccounts(operatorId, organizationId, {
-          role: "org.admin",
-        }),
-        includeServiceCount
-          ? getOrganizationAccounts(operatorId, organizationId, {
-              role: `service.${serviceId}.admin`,
-            })
-          : Promise.resolve(null),
-      ]);
-
-      // Use count field for total count (handles pagination)
-      return {
-        globalCount: globalAdmins.count,
-        serviceCount: serviceAdmins?.count ?? 0,
-      };
-    },
-    enabled: !!operatorId && !!organizationId && !!serviceId,
   });
-};
 
-export const useMutationUpdateOperatorOrganizationRole = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      operatorId,
-      organizationId,
-      data,
-    }: {
-      operatorId: string;
-      organizationId: string;
-      data: { operator_admins_have_admin_role: boolean };
-    }) => updateOperatorOrganizationRole(operatorId, organizationId, data),
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: [
-          "operators",
-          variables.operatorId,
-          "organizations",
-          variables.organizationId,
-        ],
-      });
-    },
-  });
-};
-
-export const useMutationUpdateOrganizationProconnectDomains = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      operatorId,
-      organizationId,
-      payload,
-    }: {
-      operatorId: string;
-      organizationId: string;
-      payload: { manual?: string[]; requested?: string[]; discarded?: string[] };
-    }) =>
-      updateOrganizationProconnectDomains(operatorId, organizationId, payload),
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: [
-          "operators",
-          variables.operatorId,
-          "organizations",
-          variables.organizationId,
-        ],
-      });
-    },
-  });
+  return {
+    // The count of the list, not the length of its first page.
+    globalCount: globalAdmins.data?.data.count ?? 0,
+    serviceCount: serviceAdmins.data?.data.count ?? 0,
+  };
 };
 
 /**
@@ -409,24 +87,22 @@ export const useDomainsChecks = (
   enabled = true,
 ) => {
   // domain -> its verdict, or null when the backend answered without one.
-  const [answers, setAnswers] = useState<Record<string, DomainCheck | null>>({});
+  const [answers, setAnswers] = useState<
+    Record<string, DomainCheckEntry | null>
+  >({});
   // The parts of the response that describe the service, not a domain.
   const [rules, setRules] = useState<{
     expectedNameservers: string[];
-    modesWithTarget: string[];
+    modesWithTarget: WebsiteModeEnum[];
   } | null>(null);
 
   const missing = domains.filter((domain) => !(domain in answers)).sort();
   const { data, isFetching, isError, refetch } = useQuery({
-    queryKey: [
-      "operators",
-      operatorId,
-      "organizations",
-      organizationId,
-      "domains-check",
-      missing.join(","),
-    ],
-    queryFn: () => checkDomains(operatorId, organizationId, missing),
+    // A POST that reads, keyed under the organization's URL like the queries
+    // of its routes.
+    queryKey: [getDomainsCheckUrl(operatorId, organizationId), missing.join(",")],
+    queryFn: ({ signal }) =>
+      domainsCheck(operatorId, organizationId, { domains: missing }, { signal }),
     // The empty list is worth one call: it carries no lookup, but it carries the
     // nameservers and the mode rules the modal needs before any domain exists.
     enabled:
@@ -444,15 +120,15 @@ export const useDomainsChecks = (
       return;
     }
     setRules({
-      expectedNameservers: data.expected_nameservers,
-      modesWithTarget: data.modes_with_target,
+      expectedNameservers: data.data.expected_nameservers,
+      modesWithTarget: data.data.modes_with_target,
     });
     setAnswers((previous) => {
       const next = { ...previous };
       for (const domain of requested ? requested.split(",") : []) {
         next[domain] = null;
       }
-      for (const result of data.results) {
+      for (const result of data.data.results) {
         next[result.domain] = result;
       }
       return next;
@@ -473,68 +149,3 @@ export const useDomainsChecks = (
     retryChecks: () => void refetch(),
   };
 };
-
-export const useOperatorMetrics = (
-  operatorId: string,
-  params: MetricsParams | null,
-) => {
-  return useQuery({
-    queryKey: ["operators", operatorId, "metrics", params],
-    queryFn: () => getOperatorMetrics(operatorId, params!),
-    enabled: !!operatorId && !!params?.key && !!params?.service,
-  });
-};
-
-export const useOperatorMetricKeys = (
-  operatorId: string,
-  serviceId: string,
-) => {
-  return useQuery({
-    queryKey: ["operators", operatorId, "metrics", "keys", serviceId],
-    queryFn: () => getOperatorMetricKeys(operatorId, serviceId),
-    enabled: !!operatorId && !!serviceId,
-  });
-};
-
-export const useOperatorUsage = (operatorId: string, params: UsageParams) => {
-  return useQuery({
-    queryKey: ["operators", operatorId, "usage", params],
-    queryFn: () => getOperatorUsage(operatorId, params),
-    enabled: !!operatorId,
-  });
-};
-
-export const useOperatorAddOrganizations = (operatorId: string) => {
-  return useQuery({
-    queryKey: ["operators", operatorId, "add-organizations"],
-    queryFn: () => getOperatorAddOrganizations(operatorId),
-    enabled: !!operatorId,
-  });
-};
-
-export const useMutationPreviewAddOrganizations = () => {
-  return useMutation({
-    mutationFn: ({ operatorId, codes }: { operatorId: string; codes: string }) =>
-      previewAddOrganizations(operatorId, codes),
-  });
-};
-
-export const useMutationAddOrganizations = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      operatorId,
-      data,
-    }: {
-      operatorId: string;
-      data: { organizations: string[]; allow_outside_scope: boolean };
-    }) => addOrganizations(operatorId, data),
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: ["operators", variables.operatorId, "organizations"],
-      });
-    },
-  });
-};
-
-export default useOperator;

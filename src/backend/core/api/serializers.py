@@ -3,6 +3,7 @@
 
 from collections import defaultdict
 from collections.abc import Mapping
+from functools import cached_property
 
 from django.db.models import Q
 
@@ -287,6 +288,15 @@ class OrganizationIdentifierSerializer(serializers.Serializer):
         raise NotImplementedError("This serializer is for validation only")
 
 
+# pylint: disable=abstract-method
+class OperatorConfigSerializer(serializers.Serializer):
+    """The keys of Operator.config the API exposes, when they are set.
+    Documentation/schema only."""
+
+    idps = serializers.ListField(child=serializers.JSONField(), required=False)
+    support_email = serializers.CharField(required=False)
+
+
 class OperatorSerializer(serializers.ModelSerializer):
     """Serialize operators."""
 
@@ -298,13 +308,23 @@ class OperatorSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "siret", "url", "is_active", "user_role", "config"]
         read_only_fields = fields
 
+    @extend_schema_field(
+        serializers.ChoiceField(
+            choices=models.UserOperatorRole.ROLE_CHOICES, allow_null=True
+        )
+    )
     def get_user_role(self, obj):
-        """Get the user role for the operator."""
-        roles = obj.user_roles.all()
-        if roles.count() > 0:
-            return roles[0].role
+        """The role of the user of the request on the operator."""
+        user = getattr(self.context.get("request"), "user", None)
+        if not user or not user.is_authenticated:
+            return None
+        # Iterated rather than filtered, to use the prefetched roles.
+        for role in obj.user_roles.all():
+            if role.user_id == user.pk:
+                return role.role
         return None
 
+    @extend_schema_field(OperatorConfigSerializer)
     def get_config(self, obj):
         """
         Get the configuration for the operator.
@@ -315,10 +335,47 @@ class OperatorSerializer(serializers.ModelSerializer):
         return {key: config[key] for key in whitelist_keys if key in config}
 
 
+class PopulationLimitsSerializer(serializers.Serializer):
+    """The population limits of a service, per organization type.
+    Documentation/schema only."""
+
+    commune = serializers.IntegerField(required=False)
+    epci = serializers.IntegerField(required=False)
+
+
+class ServiceConfigSerializer(serializers.Serializer):
+    """The keys of Service.config the API exposes, when they are set.
+    Documentation/schema only."""
+
+    help_center_url = serializers.CharField(required=False)
+    population_limits = PopulationLimitsSerializer(required=False)
+    auto_admin_population_threshold = serializers.IntegerField(required=False)
+    idp_id = serializers.CharField(required=False)
+
+
+class EntitlementConfigSerializer(serializers.Serializer):
+    """The keys of Entitlement.config. Documentation/schema only."""
+
+    max_storage = serializers.IntegerField(required=False, help_text="In bytes.")
+
+
+@extend_schema_field(EntitlementConfigSerializer)
+class EntitlementConfigField(serializers.DictField):
+    """Entitlement.config, documented with its keys."""
+
+
+class EntitlementDefaultSerializer(serializers.Serializer):
+    """The entitlement a subscription starts with. Documentation/schema only."""
+
+    type = serializers.ChoiceField(choices=models.Entitlement.EntitlementType.choices)
+    account_type = serializers.CharField()
+    config = EntitlementConfigSerializer()
+
+
 class ServiceSerializer(serializers.ModelSerializer):
     """Serialize services."""
 
-    logo = serializers.CharField(source="get_logo_url", read_only=True)
+    logo = serializers.CharField(source="get_logo_url", read_only=True, allow_null=True)
     config = serializers.SerializerMethodField(read_only=True)
     entitlement_defaults = serializers.SerializerMethodField(read_only=True)
 
@@ -342,6 +399,7 @@ class ServiceSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    @extend_schema_field(ServiceConfigSerializer)
     def get_config(self, obj):
         """Get the configuration for the service."""
         config = obj.config or {}
@@ -353,6 +411,7 @@ class ServiceSerializer(serializers.ModelSerializer):
         ]
         return {key: config[key] for key in whitelist_keys if key in config}
 
+    @extend_schema_field(EntitlementDefaultSerializer(many=True))
     def get_entitlement_defaults(self, obj):
         """Get the default entitlement configurations for this service type."""
         handler = get_service_handler(obj)
@@ -373,6 +432,11 @@ class ServiceLightSerializer(serializers.ModelSerializer):
 class EntitlementSerializer(serializers.ModelSerializer):
     """Serialize entitlements."""
 
+    type = serializers.ChoiceField(
+        choices=models.Entitlement.EntitlementType.choices, read_only=True
+    )
+    config = EntitlementConfigField(required=False, allow_null=True)
+
     class Meta:
         model = models.Entitlement
         fields = ["id", "type", "config", "account_type", "account"]
@@ -387,7 +451,7 @@ class EntitlementConfigInputSerializer(serializers.Serializer):
 
     type = serializers.CharField()
     account_type = serializers.CharField()
-    config = serializers.DictField()
+    config = EntitlementConfigField()
 
     def create(self, validated_data):
         """Not used - this serializer is only for validation."""
@@ -398,9 +462,45 @@ class EntitlementConfigInputSerializer(serializers.Serializer):
         raise NotImplementedError("This serializer is read-only")
 
 
+class DomainWebsiteSerializer(serializers.Serializer):
+    """What serves a domain's website. Documentation/schema only."""
+
+    mode = serializers.ChoiceField(choices=domains_service.WEBSITE_MODES)
+    target = serializers.CharField(
+        required=False,
+        help_text=(
+            "An IPv4 address for dns_a, a domain name for dns_cname, an https url "
+            "for the redirections."
+        ),
+    )
+
+
+# ADC and ESD: "all" makes every member of the organization an admin, "manual"
+# only the accounts given the role.
+AUTO_ADMIN_VALUES = ("all", "manual")
+
+
+class SubscriptionMetadataSerializer(serializers.Serializer):
+    """The keys of ServiceSubscription.metadata the service handlers read.
+    Documentation/schema only."""
+
+    domains = serializers.ListField(child=serializers.CharField(), required=False)
+    website = serializers.DictField(child=DomainWebsiteSerializer(), required=False)
+    epci_delegation = serializers.BooleanField(required=False)
+    auto_admin = serializers.ChoiceField(choices=AUTO_ADMIN_VALUES, required=False)
+
+
+@extend_schema_field(SubscriptionMetadataSerializer)
+class SubscriptionMetadataField(serializers.JSONField):
+    """ServiceSubscription.metadata, documented with its keys."""
+
+
 class ServiceSubscriptionSerializer(serializers.ModelSerializer):
     """Serialize service subscriptions."""
 
+    metadata = SubscriptionMetadataField(
+        required=False, help_text="Additional metadata for this subscription"
+    )
     entitlements = EntitlementSerializer(many=True, read_only=True)
     # Write-only field for setting entitlement configs during create/update
     entitlements_input = EntitlementConfigInputSerializer(
@@ -516,7 +616,7 @@ class ServiceSubscriptionSerializer(serializers.ModelSerializer):
                 defaults={"config": config_data["config"]},
             )
 
-    VALID_AUTO_ADMIN_VALUES = ("all", "manual")
+    VALID_AUTO_ADMIN_VALUES = AUTO_ADMIN_VALUES
 
     def _validate_proconnect_subscription(self, attrs):
         """
@@ -1120,10 +1220,11 @@ class ServiceSubscriptionWithServiceSerializer(ServiceSubscriptionSerializer):
 
 
 class ProConnectDomainsSerializer(serializers.Serializer):
-    """The normalized domain buckets returned by the ``proconnect-domains`` action.
+    """The org's ProConnect domains by provenance (dpnt/candidates/manual) and
+    status (requested/discarded).
 
-    Documentation/schema only — the action returns the dict built by the service
-    layer, not a serialized model.
+    Documentation/schema only: the organization and the ``proconnect-domains``
+    action return the dict built by the service layer.
     """
 
     requested = serializers.ListField(child=serializers.CharField())
@@ -1163,12 +1264,21 @@ class OrganizationSerializer(serializers.ModelSerializer):
     service_subscriptions = ServiceSubscriptionWithServiceSerializer(
         many=True, read_only=True
     )
+    rpnt = serializers.ListField(
+        child=serializers.CharField(),
+        allow_null=True,
+        read_only=True,
+        help_text="Valid RPNT criteria and meta-criteria",
+    )
     # The raw buckets, plus the two derived views the UI needs. Both are computed
     # here so the routable rule and the pre-validation verdict are never restated
     # in the frontend.
     proconnect_domains = serializers.SerializerMethodField(read_only=True)
     proconnect_routable = serializers.SerializerMethodField(read_only=True)
     proconnect_prevalidated = serializers.SerializerMethodField(read_only=True)
+    mail_domain = serializers.SerializerMethodField(read_only=True)
+    mail_domain_status = serializers.SerializerMethodField(read_only=True)
+    operator_admins_have_admin_role = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = models.Organization
@@ -1195,22 +1305,13 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "proconnect_routable",
             "proconnect_prevalidated",
             "service_subscriptions",
+            "mail_domain",
+            "mail_domain_status",
+            "operator_admins_have_admin_role",
         ]
         read_only_fields = fields
 
-    @extend_schema_field(
-        {
-            "type": "object",
-            "description": (
-                "The org's ProConnect domains by provenance (dpnt/candidates/manual) "
-                "and status (requested/discarded)."
-            ),
-            "properties": {
-                bucket: {"type": "array", "items": {"type": "string"}}
-                for bucket in proconnect_service.PROCONNECT_DOMAIN_BUCKETS
-            },
-        }
-    )
+    @extend_schema_field(ProConnectDomainsSerializer)
     def get_proconnect_domains(self, instance):
         """The normalized buckets, as stored."""
         return proconnect_service.proconnect_domains(instance)
@@ -1257,33 +1358,47 @@ class OrganizationSerializer(serializers.ModelSerializer):
             instance, self.context.get("proconnect_prevalidated_allowlists")
         )
 
-    def to_representation(self, instance):
-        """Convert the representation to the desired format."""
-        data = super().to_representation(instance)
-        mail_domain, mail_domain_status = instance.get_mail_domain_status()
-        data["mail_domain"] = mail_domain
-        data["mail_domain_status"] = mail_domain_status
+    @extend_schema_field(serializers.CharField(allow_null=True))
+    def get_mail_domain(self, instance):
+        """The domain the organization uses for email, when it has one."""
+        mail_domain, _status = instance.get_mail_domain_status()
+        return mail_domain
 
-        # Expose the operator_admins_have_admin_role flag from the
-        # OperatorOrganizationRole for the current operator context.
-        # Uses prefetched_operator_roles when available (set by viewset)
-        # to avoid N+1 queries on list endpoints.
+    @extend_schema_field(
+        serializers.ChoiceField(
+            choices=[status.value for status in models.Organization.MailDomainStatus]
+        )
+    )
+    def get_mail_domain_status(self, instance):
+        """Whether the mail domain passes the RPNT checks."""
+        _mail_domain, mail_domain_status = instance.get_mail_domain_status()
+        return mail_domain_status
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_operator_admins_have_admin_role(self, instance):
+        """The flag of the OperatorOrganizationRole of the operator in the URL.
+
+        Uses prefetched_operator_roles when available (set by the viewset) to
+        avoid N+1 queries on list endpoints.
+        """
         prefetched = getattr(instance, "prefetched_operator_roles", None)
         if prefetched is not None:
             role = prefetched[0] if prefetched else None
-            data["operator_admins_have_admin_role"] = (
-                role.operator_admins_have_admin_role if role else False
-            )
         else:
             view = self.context.get("view")
             operator_id = getattr(view, "kwargs", {}).get("operator_id")
-            if operator_id:
-                role = instance.operator_roles.filter(operator_id=operator_id).first()
-                data["operator_admins_have_admin_role"] = (
-                    role.operator_admins_have_admin_role if role else False
-                )
+            role = instance.operator_roles.filter(operator_id=operator_id).first()
+        return role.operator_admins_have_admin_role if role else False
 
-        return data
+
+class OperatorServiceConfigLightSerializer(serializers.Serializer):
+    """The settings of an operator for a service. Documentation/schema only."""
+
+    display_priority = serializers.IntegerField()
+    externally_managed = serializers.BooleanField()
+
+
+ACTIVATION_BLOCKED_REASONS = ["missing_required_services", "population_limit_exceeded"]
 
 
 class OrganizationServiceSerializer(ServiceSerializer):
@@ -1292,6 +1407,9 @@ class OrganizationServiceSerializer(ServiceSerializer):
     subscription = serializers.SerializerMethodField(read_only=True)
     operator_config = serializers.SerializerMethodField(read_only=True)
     subscription_transfer_allowed = serializers.SerializerMethodField(read_only=True)
+    can_activate = serializers.SerializerMethodField(read_only=True)
+    activation_blocked_reason = serializers.SerializerMethodField(read_only=True)
+    missing_required_services = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = models.Service
@@ -1299,8 +1417,64 @@ class OrganizationServiceSerializer(ServiceSerializer):
             "subscription",
             "operator_config",
             "subscription_transfer_allowed",
+            "can_activate",
+            "activation_blocked_reason",
+            "missing_required_services",
         ]
         read_only_fields = fields
+
+    @cached_property
+    def _organization(self):
+        if "organization" not in self.context:
+            raise ValueError(
+                "OrganizationServiceSerializer requires 'organization' in context"
+            )
+        return self.context["organization"]
+
+    @cached_property
+    def _operator(self):
+        operator_id = self.context.get("operator_id")
+        return (
+            models.Operator.objects.filter(id=operator_id).first()
+            if operator_id
+            else None
+        )
+
+    @cached_property
+    def _activations(self):
+        """(can_activate, reason) by service id, so each is computed once."""
+        return {}
+
+    def _activation(self, obj):
+        if obj.pk not in self._activations:
+            self._activations[obj.pk] = obj.can_activate(
+                self._organization, self._operator
+            )
+        return self._activations[obj.pk]
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_can_activate(self, obj):
+        """Whether the organization may activate the service."""
+        can_activate, _reason = self._activation(obj)
+        return can_activate
+
+    @extend_schema_field(
+        serializers.ChoiceField(choices=ACTIVATION_BLOCKED_REASONS, allow_null=True)
+    )
+    def get_activation_blocked_reason(self, obj):
+        """Why the organization may not activate the service, if it may not."""
+        can_activate, reason = self._activation(obj)
+        return None if can_activate else reason
+
+    @extend_schema_field(ServiceLightSerializer(many=True))
+    def get_missing_required_services(self, obj):
+        """The required services the organization has yet to activate."""
+        _can_activate, reason = self._activation(obj)
+        if reason != "missing_required_services":
+            return []
+        return ServiceLightSerializer(
+            obj.missing_required_services(self._organization), many=True
+        ).data
 
     @extend_schema_field(serializers.BooleanField())
     def get_subscription_transfer_allowed(self, obj):
@@ -1311,6 +1485,7 @@ class OrganizationServiceSerializer(ServiceSerializer):
         other_subs = getattr(obj, "other_operator_subscription_prefetched", None)
         return bool(other_subs and other_subs[0].holder_allows_transfers)
 
+    @extend_schema_field(SubscriptionWithOperatorSerializer(allow_null=True))
     def get_subscription(self, obj):
         """
         Return the effective subscription for this service.
@@ -1333,14 +1508,11 @@ class OrganizationServiceSerializer(ServiceSerializer):
 
         return None
 
+    @extend_schema_field(ServiceConfigSerializer)
     def get_config(self, obj):
         """Get the effective configuration for the service, with operator overrides."""
-        operator_id = self.context.get("operator_id")
         config = models.OperatorServiceConfig.get_effective_service_config(
-            obj,
-            models.Operator.objects.filter(id=operator_id).first()
-            if operator_id
-            else None,
+            obj, self._operator
         )
         whitelist_keys = [
             "help_center_url",
@@ -1350,6 +1522,7 @@ class OrganizationServiceSerializer(ServiceSerializer):
         ]
         return {key: config[key] for key in whitelist_keys if key in config}
 
+    @extend_schema_field(OperatorServiceConfigLightSerializer(allow_null=True))
     def get_operator_config(self, obj):
         """Return operator configuration for this service."""
 
@@ -1361,27 +1534,48 @@ class OrganizationServiceSerializer(ServiceSerializer):
             }
         return None
 
-    def to_representation(self, instance):
-        """Convert the representation to the desired format."""
-        data = super().to_representation(instance)
-        if "organization" not in self.context:
-            raise ValueError(
-                "OrganizationServiceSerializer requires 'organization' in context"
-            )
 
-        organization = self.context["organization"]
-        operator = None
-        if "operator_id" in self.context:
-            try:
-                operator = models.Operator.objects.get(id=self.context["operator_id"])
-            except models.Operator.DoesNotExist:
-                pass
+class RoleScopeSerializer(serializers.Serializer):
+    """What a service role is restricted to, empty for no restriction.
+    Documentation/schema only."""
 
-        can_activate, reason = instance.can_activate(organization, operator)
-        data["can_activate"] = can_activate
-        if not can_activate and reason:
-            data["activation_blocked_reason"] = reason
-        return data
+    domains = serializers.ListField(
+        child=serializers.CharField(), required=False, help_text="Messages."
+    )
+    channels = serializers.ListField(
+        child=serializers.ChoiceField(choices=bal_service.CHANNELS),
+        required=False,
+        help_text="BAL.",
+    )
+
+
+class AccountServiceLinkRoleSerializer(serializers.Serializer):
+    """One service role of an account. Documentation/schema only."""
+
+    scope = RoleScopeSerializer()
+
+
+class AccountServiceLinkSerializer(serializers.Serializer):
+    """The roles of an account on one service, by role name.
+    Documentation/schema only."""
+
+    roles = serializers.DictField(child=AccountServiceLinkRoleSerializer())
+    service = ServiceLightSerializer()
+
+
+class AccountServiceLinkRoleInputSerializer(serializers.Serializer):
+    """One service role to set on an account. Documentation/schema only."""
+
+    scope = RoleScopeSerializer(required=False)
+
+
+class AccountServiceLinkUpdateSerializer(serializers.Serializer):
+    """The roles an account must have on a service, by role name: the ones left
+    out are removed. Documentation/schema only."""
+
+    roles = serializers.DictField(
+        child=AccountServiceLinkRoleInputSerializer(allow_null=True)
+    )
 
 
 class AccountSerializer(serializers.ModelSerializer):
@@ -1399,6 +1593,7 @@ class AccountSerializer(serializers.ModelSerializer):
         fields = ["id", "email", "external_id", "type", "roles", "service_links"]
         read_only_fields = ["id", "service_links"]
 
+    @extend_schema_field(AccountServiceLinkSerializer(many=True))
     def get_service_links(self, obj):
         """Aggregate one-row-per-role into dict format grouped by service.
 
@@ -1474,3 +1669,91 @@ class AggregatedMetricSerializer(serializers.Serializer):
     def update(self, instance, validated_data):
         """Not implemented - this serializer is read-only."""
         raise NotImplementedError("This serializer is read-only")
+
+
+class PageSerializer(serializers.Serializer):
+    """The fields of a page of results. Documentation/schema only."""
+
+    count = serializers.IntegerField()
+    next = serializers.URLField(allow_null=True)
+    previous = serializers.URLField(allow_null=True)
+
+
+class MetricPageSerializer(PageSerializer):
+    """A page of metrics. Documentation/schema only."""
+
+    results = MetricSerializer(many=True)
+
+
+class GroupedMetricSerializer(serializers.Serializer):
+    """The sum of the metrics of an organization. Documentation/schema only."""
+
+    organization = MetricOrganizationSerializer()
+    value = serializers.DecimalField(max_digits=None, decimal_places=None)
+
+
+class GroupedMetricPageSerializer(PageSerializer):
+    """A page of metrics summed per organization. Documentation/schema only."""
+
+    results = GroupedMetricSerializer(many=True)
+    grouped_by = serializers.ChoiceField(choices=["organization"])
+
+
+class MetricKeySerializer(serializers.Serializer):
+    """A metric key with data, and the account types it has data for.
+    Documentation/schema only."""
+
+    key = serializers.CharField()
+    account_types = serializers.ListField(
+        child=serializers.CharField(),
+        help_text='"none" for the metrics stored without an account.',
+    )
+
+
+class MetricKeyListSerializer(serializers.Serializer):
+    """Documentation/schema only."""
+
+    results = MetricKeySerializer(many=True)
+
+
+class UsagePointSerializer(serializers.Serializer):
+    """The usage of a period, service and key. Documentation/schema only."""
+
+    period = serializers.DateField(
+        help_text="The day, or the first day of the month or year."
+    )
+    service = serializers.IntegerField()
+    key = serializers.CharField()
+    value = serializers.DecimalField(
+        max_digits=None,
+        decimal_places=6,
+        help_text="The total of the day. For a month or year, the average of its days.",
+    )
+    fee = serializers.DecimalField(
+        max_digits=None,
+        decimal_places=10,
+        allow_null=True,
+        help_text=(
+            "In euros. Null unless every day of the period with data has a fee."
+        ),
+    )
+    days = serializers.IntegerField(help_text="The days of the period with data.")
+
+
+class UsageSerializer(serializers.Serializer):
+    """Documentation/schema only."""
+
+    results = UsagePointSerializer(many=True)
+
+
+class ServiceLightListSerializer(serializers.Serializer):
+    """Documentation/schema only."""
+
+    results = ServiceLightSerializer(many=True)
+
+
+class OperatorRoleSerializer(serializers.Serializer):
+    """The settings of an operator for an organization.
+    Documentation/schema only."""
+
+    operator_admins_have_admin_role = serializers.BooleanField()

@@ -51,7 +51,7 @@ def test_domains_subscription_declare_domains():
         {
             "metadata": {
                 "domains": ["Exemple.FR", "autre.fr"],
-                "website": {"autre.fr": {"mode": "dns_a", "target": "192.0.2.1"}},
+                "website": {"autre.fr": {"mode": "dns_a", "target": "1.2.3.4"}},
             }
         },
         format="json",
@@ -60,7 +60,7 @@ def test_domains_subscription_declare_domains():
     assert response.json()["metadata"] == {
         "domains": ["autre.fr", "exemple.fr"],
         "website": {
-            "autre.fr": {"mode": "dns_a", "target": "192.0.2.1"},
+            "autre.fr": {"mode": "dns_a", "target": "1.2.3.4"},
             "exemple.fr": {"mode": "parking"},
         },
     }
@@ -98,18 +98,18 @@ def test_domains_subscription_cname_target_normalized():
         {"exemple.fr": {"mode": "dns_a", "target": "pas-une-ip"}},
         {"exemple.fr": {"mode": "dns_a", "target": "cible.exemple.fr"}},
         # One bad address in the list fails the whole field.
-        {"exemple.fr": {"mode": "dns_a", "target": "192.0.2.1, pas-une-ip"}},
-        {"exemple.fr": {"mode": "dns_a", "target": "192.0.2.1/24"}},
+        {"exemple.fr": {"mode": "dns_a", "target": "1.2.3.4, pas-une-ip"}},
+        {"exemple.fr": {"mode": "dns_a", "target": "1.2.3.4/24"}},
         # A scoped address parses but means nothing in a zone.
         {"exemple.fr": {"mode": "dns_a", "target": "fe80::1%eth0"}},
         {"exemple.fr": {"mode": "dns_a", "target": ", ,"}},
         {
             "exemple.fr": {
                 "mode": "dns_a",
-                "target": ", ".join(f"192.0.2.{i}" for i in range(11)),
+                "target": ", ".join(f"1.2.3.{i}" for i in range(11)),
             }
         },
-        {"exemple.fr": {"mode": "dns_cname", "target": "192.0.2.1"}},
+        {"exemple.fr": {"mode": "dns_cname", "target": "1.2.3.4"}},
         {"exemple.fr": {"mode": "dns_cname", "target": ""}},
         {"exemple.fr": {"mode": "unknown"}},
         {"exemple.fr": "parking"},
@@ -276,7 +276,7 @@ def test_domains_subscription_drops_website_when_domain_removed():
         operator=operator,
         metadata={
             "domains": ["exemple.fr"],
-            "website": {"exemple.fr": {"mode": "dns_a", "target": "192.0.2.1"}},
+            "website": {"exemple.fr": {"mode": "dns_a", "target": "1.2.3.4"}},
         },
     )
 
@@ -309,7 +309,7 @@ def test_domains_export_lists_all_domains():
         is_active=True,
         metadata={
             "domains": ["autre.fr", "exemple.fr"],
-            "website": {"autre.fr": {"mode": "dns_a", "target": "192.0.2.1"}},
+            "website": {"autre.fr": {"mode": "dns_a", "target": "1.2.3.4"}},
         },
     )
 
@@ -323,7 +323,7 @@ def test_domains_export_lists_all_domains():
         (
             "autre.fr",
             {"mode": "none"},
-            [{"prefix": "", "type": "A", "value": "192.0.2.1"}],
+            [{"prefix": "", "type": "A", "value": "1.2.3.4"}],
         ),
         ("exemple.fr", {"mode": "parking"}, []),
     ]
@@ -338,10 +338,10 @@ def test_domains_export_lists_all_domains():
     "entry,records",
     [
         (
-            {"mode": "dns_a", "target": "192.0.2.1, 2001:db8::1"},
+            {"mode": "dns_a", "target": "1.2.3.4, 2a00:1450::1"},
             [
-                {"prefix": "", "type": "A", "value": "192.0.2.1"},
-                {"prefix": "", "type": "AAAA", "value": "2001:db8::1"},
+                {"prefix": "", "type": "A", "value": "1.2.3.4"},
+                {"prefix": "", "type": "AAAA", "value": "2a00:1450::1"},
             ],
         ),
         (
@@ -714,15 +714,15 @@ def _check_url(operator, organization):
 @pytest.mark.parametrize(
     "target,stored",
     [
-        ("192.0.2.1", "192.0.2.1"),
+        ("1.2.3.4", "1.2.3.4"),
         # IPv4 and IPv6 share the field; the record type follows from the family.
-        ("192.0.2.1,2001:db8::1", "192.0.2.1, 2001:db8::1"),
+        ("1.2.3.4,2a00:1450::1", "1.2.3.4, 2a00:1450::1"),
         # Whitespace around the commas is the way people paste a list.
-        ("  192.0.2.1 ,   2001:db8::1  ", "192.0.2.1, 2001:db8::1"),
+        ("  1.2.3.4 ,   2a00:1450::1  ", "1.2.3.4, 2a00:1450::1"),
         # An IPv6 address is stored compressed and lowercased.
-        ("2001:0DB8:0000::0001", "2001:db8::1"),
+        ("2A00:1450:0000::0001", "2a00:1450::1"),
         # Duplicates collapse, order is kept.
-        ("198.51.100.7, 192.0.2.1, 198.51.100.7", "198.51.100.7, 192.0.2.1"),
+        ("5.6.7.8, 1.2.3.4, 5.6.7.8", "5.6.7.8, 1.2.3.4"),
     ],
 )
 def test_domains_subscription_addresses_normalized(target, stored):
@@ -749,6 +749,46 @@ def test_domains_subscription_addresses_normalized(target, stored):
 
 
 @pytest.mark.parametrize(
+    "target",
+    [
+        "127.0.0.1",
+        "10.0.0.1",
+        "192.168.1.1",
+        "100.64.0.1",
+        "169.254.169.254",
+        "192.0.2.1",
+        "224.0.0.1",
+        "0.0.0.0",
+        "::1",
+        "fd00:ec2::254",
+        "fe80::1",
+        "2001:db8::1",
+        "::ffff:127.0.0.1",
+        # One internal address spoils the list.
+        "1.2.3.4, 10.0.0.1",
+    ],
+)
+def test_domains_subscription_rejects_internal_addresses(target):
+    """A public domain must not point at a private or internal address."""
+    user = factories.UserFactory()
+    client = APIClient()
+    client.force_login(user)
+    operator, organization, service = _setup(user)
+
+    response = client.patch(
+        _subscription_url(operator, organization, service),
+        {
+            "metadata": {
+                "domains": ["exemple.fr"],
+                "website": {"exemple.fr": {"mode": "dns_a", "target": target}},
+            }
+        },
+        format="json",
+    )
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize(
     "target,stored",
     [
         ("https://exemple.fr/page", "https://exemple.fr/page"),
@@ -757,6 +797,16 @@ def test_domains_subscription_addresses_normalized(target, stored):
         # A bare host is read as a url, not as a path.
         ("exemple.fr/Page?a=1", "https://exemple.fr/Page?a=1"),
         ("https://Exemple.FR", "https://exemple.fr"),
+        # What RFC 3986 does not allow is percent-encoded, existing escapes kept.
+        (
+            'https://exemple.fr/a b"<x>?q=1 2&r={}#f g',
+            "https://exemple.fr/a%20b%22%3Cx%3E?q=1%202&r=%7B%7D#f%20g",
+        ),
+        (
+            "https://exemple.fr/%C3%A9t%C3%A9/100%",
+            "https://exemple.fr/%C3%A9t%C3%A9/100%25",
+        ),
+        ("https://exemple.fr/été", "https://exemple.fr/%C3%A9t%C3%A9"),
     ],
 )
 def test_domains_subscription_redirect_target_normalized(target, stored):
@@ -791,7 +841,7 @@ def test_domains_subscription_redirect_target_normalized(target, stored):
         "javascript:alert(1)",
         # A "user@host" url displays as one host and resolves as another.
         "https://exemple.fr@evil.example/",
-        "https://192.0.2.1/",
+        "https://1.2.3.4/",
         "https://localhost/",
     ],
 )
@@ -819,7 +869,7 @@ def test_domains_subscription_rejects_bad_redirect(target):
     "entry",
     [
         {"mode": "parking"},
-        {"mode": "dns_a", "target": "192.0.2.1"},
+        {"mode": "dns_a", "target": "1.2.3.4"},
         {"mode": "dns_cname", "target": "cible.exemple.fr"},
     ],
 )
@@ -884,7 +934,7 @@ def test_domains_subscription_non_rpnt_domain_defaults_to_none():
     "entry",
     [
         {"mode": "parking"},
-        {"mode": "dns_a", "target": "192.0.2.1"},
+        {"mode": "dns_a", "target": "1.2.3.4"},
     ],
 )
 def test_domains_export_ignores_hosting_stored_on_non_rpnt_domain(entry):

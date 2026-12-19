@@ -1,9 +1,10 @@
 ARG FRONTEND_IMAGE=frontend-build-output
 
-FROM node:24.22.1-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS frontend-base
+# Keep in step with "engines" in package.json, which Scalingo reads.
+FROM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS frontend-base
 
 # Bump to force an apt refresh + security upgrade of the base OS.
-ENV MIN_UPDATE_DATE="2026-10-24"
+ENV MIN_UPDATE_DATE="2026-12-19"
 
 RUN <<EOR
 set -eu
@@ -21,7 +22,7 @@ ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 
 WORKDIR /home/frontend/
 
-RUN npm install -g npm@11.21.1 && npm cache clean -f
+RUN npm install -g npm@11.21.3 && npm cache clean -f
 
 # ---- Development / tooling image (see compose.yaml) ----
 # The sources are bind-mounted and npm runs as the host user.
@@ -37,7 +38,7 @@ ENV npm_config_cache=/tmp/npm-cache
 # in the bind-mounted source tree instead.
 FROM frontend-base AS frontend-deps
 
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 RUN npm ci
 
 # ---- Production build ----
@@ -55,7 +56,7 @@ RUN npm run build
 
 # Normalize the output path to /app (matches the runtime layout below)
 FROM scratch AS frontend-build-output
-COPY --from=frontend-build /home/frontend/out /app
+COPY --from=frontend-build /home/frontend/dist /app
 
 # When FRONTEND_IMAGE is set to an external image, BuildKit skips
 # frontend-deps, frontend-build and frontend-build-output entirely
@@ -75,7 +76,7 @@ FROM scratch AS caddy-src
 # must stay on the same Go version (build.sh checks it). Runs on the build
 # platform and cross-compiles, so a multi-arch build does not go through
 # emulation.
-FROM --platform=$BUILDPLATFORM golang:1.27.3@sha256:f20d83a83e18dbd2a4714b8ffd4b30b287b6243962dd75608e86abcc63ba4efc AS caddy-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:6d027efad34ec364b07fab03a7e27202f8be911509c6145fd7c35cdc5f251f3c AS caddy-build
 ARG TARGETOS
 ARG TARGETARCH
 
@@ -88,7 +89,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     GOOS=${TARGETOS} GOARCH=${TARGETARCH} sh build.sh /out/caddy
 
 # ---- Health check probe ----
-FROM debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad AS tools-download
+FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS tools-download
 ARG TARGETARCH
 
 RUN <<EOR
@@ -101,12 +102,12 @@ rm -rf /var/lib/apt/lists/*
 EOR
 
 # HTTP probe for the healthcheck: the distroless image has no shell and no curl.
-ARG LPROBE_VERSION=v0.2.1
+ARG LPROBE_VERSION=v0.2.3
 # When upgrading, run
-# for arch in amd64 arm64; do printf "LPROBE_SHA256_%s=%s\n" "$(echo $arch | tr a-z A-Z)" "$(wget -qO- "https://github.com/fivexl/lprobe/releases/download/v0.2.1/lprobe-linux-${arch}" | sha256sum | cut -d' ' -f1)"; done
+# for arch in amd64 arm64; do printf "LPROBE_SHA256_%s=%s\n" "$(echo $arch | tr a-z A-Z)" "$(wget -qO- "https://github.com/fivexl/lprobe/releases/download/v0.2.3/lprobe-linux-${arch}" | sha256sum | cut -d' ' -f1)"; done
 # and update checksums accordingly
-ARG LPROBE_SHA256_AMD64=6af14d9c2f71e81357d481088791c0744254877b43de337710c5200d3fc5fb48
-ARG LPROBE_SHA256_ARM64=b32dc4863c5879527a916161daff334213834d979e2cdeb2f214f72425d63c20
+ARG LPROBE_SHA256_AMD64=ebd8f3215d880b22dca6616ee9132c0eff0f146169c5128c9d71bbe21d37fa52
+ARG LPROBE_SHA256_ARM64=c5a3fdeaefb9c169d3a100bfe0402171985e8aa567cbe8acbedeb1e7f6bf2218
 RUN wget -qO /usr/bin/lprobe "https://github.com/fivexl/lprobe/releases/download/${LPROBE_VERSION}/lprobe-linux-${TARGETARCH}" \
     && case "${TARGETARCH}" in \
          amd64) echo "${LPROBE_SHA256_AMD64}  /usr/bin/lprobe" | sha256sum -c - ;; \
@@ -117,10 +118,10 @@ RUN wget -qO /usr/bin/lprobe "https://github.com/fivexl/lprobe/releases/download
 
 # ---- Production runtime, full image ----
 # Same content as the distroless target below, on a base that has a shell.
-FROM debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad AS runtime-prod
+FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS runtime-prod
 
 # Bump to force an apt refresh + security upgrade of the base OS.
-ENV MIN_UPDATE_DATE="2026-10-24"
+ENV MIN_UPDATE_DATE="2026-12-19"
 
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
@@ -151,7 +152,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
   CMD ["/usr/bin/lprobe", "-mode=http", "-port=8080", "-endpoint=/__lbheartbeat__"]
 
 # ---- Production runtime, distroless ----
-FROM gcr.io/distroless/static-debian13:nonroot@sha256:18f4cc26c9ffa7f20a359298be7deadac5c607c8e03a02b8119f1a5fc2f82c99 AS runtime-distroless-prod
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS runtime-distroless-prod
 
 COPY --from=caddy-build /out/caddy /usr/bin/caddy
 COPY --from=tools-download /usr/bin/lprobe /usr/bin/lprobe

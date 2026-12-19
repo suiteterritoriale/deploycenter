@@ -2,6 +2,13 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/features/auth/Auth";
 
+declare global {
+  interface Window {
+    // The command queue the widget's loader script reads.
+    _stmsg_widget?: unknown[];
+  }
+}
+
 interface FeedbackWidgetProps {
   widget?: string;
 }
@@ -10,9 +17,9 @@ export function FeedbackWidget({ widget = "feedback" }: FeedbackWidgetProps) {
   const { t } = useTranslation();
   const { user } = useAuth();
 
-  const apiUrl = process.env.NEXT_PUBLIC_FEEDBACK_WIDGET_API_URL;
-  const widgetPath = process.env.NEXT_PUBLIC_FEEDBACK_WIDGET_PATH;
-  const channel = process.env.NEXT_PUBLIC_FEEDBACK_WIDGET_CHANNEL;
+  const apiUrl = import.meta.env.NEXT_PUBLIC_FEEDBACK_WIDGET_API_URL;
+  const widgetPath = import.meta.env.NEXT_PUBLIC_FEEDBACK_WIDGET_PATH;
+  const channel = import.meta.env.NEXT_PUBLIC_FEEDBACK_WIDGET_CHANNEL;
 
   const title: string = t("feedback.title");
   const placeholder: string = t("feedback.placeholder");
@@ -25,15 +32,13 @@ export function FeedbackWidget({ widget = "feedback" }: FeedbackWidgetProps) {
   useEffect(() => {
     if (!channel || !apiUrl || !widgetPath) return;
 
-    if (typeof window !== "undefined" && widgetPath) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (window as any)._stmsg_widget = (window as any)._stmsg_widget || [];
+    if (widgetPath) {
+      window._stmsg_widget ??= [];
 
       const loaderScript = `${widgetPath}loader.js`;
       const feedbackScript = `${widgetPath}feedback.js`;
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (window as any)._stmsg_widget.push([
+      window._stmsg_widget.push([
         "loader",
         "init",
         {

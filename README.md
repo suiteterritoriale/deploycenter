@@ -90,6 +90,11 @@ $ make restart
 $ make help
 ```
 
+After changing the API, run `make api-update`: it regenerates the OpenAPI
+schema (`src/backend/core/api/openapi.json`) and the frontend client and types
+generated from it (`src/frontend/src/features/api/gen`). A backend test fails
+while the committed schema is out of date.
+
 ### Development Services
 
 When running the project, the following services are available:

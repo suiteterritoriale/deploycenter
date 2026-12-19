@@ -106,8 +106,10 @@ class DomainCheckEntrySerializer(serializers.Serializer):
     error = serializers.CharField(allow_null=True)
     rpnt_1_2_valid = serializers.BooleanField()
     extension = serializers.CharField()
-    allowed_modes = serializers.ListField(child=serializers.CharField())
-    default_mode = serializers.CharField()
+    allowed_modes = serializers.ListField(
+        child=serializers.ChoiceField(choices=domains_service.WEBSITE_MODES)
+    )
+    default_mode = serializers.ChoiceField(choices=domains_service.WEBSITE_MODES)
 
 
 # pylint: disable=abstract-method
@@ -115,7 +117,9 @@ class DomainCheckSerializer(serializers.Serializer):
     """The domains check payload. Documentation/schema only."""
 
     expected_nameservers = serializers.ListField(child=serializers.CharField())
-    modes_with_target = serializers.ListField(child=serializers.CharField())
+    modes_with_target = serializers.ListField(
+        child=serializers.ChoiceField(choices=domains_service.WEBSITE_MODES)
+    )
     results = DomainCheckEntrySerializer(many=True)
 
 

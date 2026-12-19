@@ -1,8 +1,8 @@
 # Build context for src/frontend/Dockerfile: keep host build artifacts out, the
 # production build regenerates them inside the image.
 node_modules
-out
-.next
+dist
+src/routes.gen.ts
 *.tsbuildinfo
 
 .DS_Store

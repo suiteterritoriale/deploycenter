@@ -1,4 +1,4 @@
-import { Organization, Service } from "@/features/api/Repository";
+import { Organization, OrganizationService } from "@/features/api/gen";
 import {
   ServiceBlock,
   useServiceBlock,
@@ -23,7 +23,7 @@ const DELEGATION_REFUSED = "refused";
 // Whether the commune lets its EPCI administer its addresses
 // (epci_delegation metadata, allowed unless explicitly false).
 const EpciDelegationAttribute = (props: {
-  service: Service;
+  service: OrganizationService;
   organization: Organization;
   blockProps: ReturnType<typeof useServiceBlock>;
 }) => {
@@ -75,14 +75,14 @@ const EpciDelegationAttribute = (props: {
         name={t(`${PREFIX}.epci_delegation.label`)}
         value={t(`${PREFIX}.epci_delegation.choices.${delegation}.short`)}
         onClick={() => modal.open()}
-        interactive={!props.blockProps.isManagedByOtherOperator}
+        interactive={!props.blockProps.isReadOnly}
       />
     </>
   );
 };
 
 export const BalServiceBlock = (props: {
-  service: Service;
+  service: OrganizationService;
   organization: Organization;
 }) => {
   const { t } = useTranslation();

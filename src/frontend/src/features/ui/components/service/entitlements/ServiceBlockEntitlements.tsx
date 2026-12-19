@@ -1,61 +1,58 @@
-import { Entitlement, EntitlementDefault } from "@/features/api/Repository";
+import { Entitlement, EntitlementDefault } from "@/features/api/gen";
 import {
   EntitlementFields,
   ServiceBlockProps,
 } from "@/features/ui/components/service/ServiceBlock";
 import { StoragePickerEntitlementField } from "@/features/ui/components/service/entitlements/fields/StoragePickerEntitlementField";
 
+type EntitlementsByPriority = {
+  account: Entitlement | null;
+  organization: Entitlement | null;
+};
+
 /**
- * Get entitlements to display, using defaults if no subscription exists yet.
- * Returns entitlements grouped by priority (organization, account, accountOverride).
+ * Get entitlements to display, using defaults if no subscription exists yet:
+ * the default of the account type, and the one of the organization. The card
+ * edits these defaults. An entitlement with `account` set overrides the
+ * default for that one account; it is set in the Django admin, not here.
  */
 const getEntitlementsByPriority = (
-  entitlements: Entitlement[] | undefined,
+  entitlements: readonly Entitlement[] | undefined,
   entitlementType: string,
-  entitlementDefaults: EntitlementDefault[] | undefined
-): Record<string, Entitlement | null> => {
+  entitlementDefaults: readonly EntitlementDefault[]
+): EntitlementsByPriority => {
   // If we have real entitlements, use them
   if (entitlements && entitlements.length > 0) {
-    const accountOverride = entitlements.find(
-      (e) => e.account_type !== "organization" && !!e.account_type && e.account_id
-    );
-    const account = entitlements.find(
-      (e) =>
-        e.account_type !== "organization" && !!e.account_type && !e.account_id
-    );
-    const organization = entitlements.find(
-      (e) => e.account_type === "organization" && !e.account_id
-    );
-
+    const defaults = entitlements.filter((e) => !e.account);
     return {
-      accountOverride: accountOverride || null,
-      account: account || null,
-      organization: organization || null,
+      account:
+        defaults.find(
+          (e) => e.account_type !== "organization" && !!e.account_type
+        ) ?? null,
+      organization:
+        defaults.find((e) => e.account_type === "organization") ?? null,
     };
   }
 
   // No subscription yet - show defaults from service config
-  const result: Record<string, Entitlement | null> = {
-    accountOverride: null,
+  const result: EntitlementsByPriority = {
     account: null,
     organization: null,
   };
 
-  if (entitlementDefaults) {
-    for (const defaultEnt of entitlementDefaults) {
-      if (defaultEnt.type !== entitlementType) continue;
+  for (const defaultEnt of entitlementDefaults) {
+    if (defaultEnt.type !== entitlementType) continue;
 
-      const isOrg = defaultEnt.account_type === "organization";
-      const key = isOrg ? "organization" : "account";
+    const isOrg = defaultEnt.account_type === "organization";
+    const key = isOrg ? "organization" : "account";
 
-      result[key] = {
-        id: "",
-        type: defaultEnt.type,
-        account_type: defaultEnt.account_type,
-        account_id: "",
-        config: { ...defaultEnt.config },
-      };
-    }
+    result[key] = {
+      id: "",
+      type: defaultEnt.type,
+      account_type: defaultEnt.account_type,
+      account: null,
+      config: { ...defaultEnt.config },
+    };
   }
 
   return result;

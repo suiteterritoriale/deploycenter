@@ -334,6 +334,20 @@ showmigrations: ## show all migrations for the deploycenter project.
 	@$(MANAGE_DB) showmigrations
 .PHONY: showmigrations
 
+api-update-back: ## update the OpenAPI schema
+	bin/update_openapi_schema
+.PHONY: api-update-back
+
+api-update-front: ## update the frontend API client from the OpenAPI schema
+	@$(COMPOSE) run --rm frontend-tools npm run api:update
+.PHONY: api-update-front
+
+api-update: ## update the OpenAPI schema then the frontend API client
+api-update: \
+	api-update-back \
+	api-update-front
+.PHONY: api-update
+
 superuser: ## Create an admin superuser with password "admin"
 	@echo "$(BOLD)Creating a Django superuser$(RESET)"
 	@$(MANAGE_DB) createsuperuser --email admin@admin.local --password admin

@@ -1,8 +1,18 @@
+import { SortModel } from "@gouvfr-lasuite/ui-components";
+
+/** A DataGrid sort model as the `ordering` query param of the API. */
+export const sortModelToOrdering = (sortModel: SortModel): string => {
+  return sortModel
+    .map((sort) => {
+      if (sort.sort === "asc") return `${sort.field}`;
+      if (sort.sort === "desc") return `-${sort.field}`;
+      return "";
+    })
+    .join(",");
+};
+
 export const getOrigin = () => {
-  return (
-    process.env.NEXT_PUBLIC_API_ORIGIN ||
-    (typeof window !== "undefined" ? window.location.origin : "")
-  );
+  return import.meta.env.NEXT_PUBLIC_API_ORIGIN || window.location.origin;
 };
 export const baseApiUrl = (apiVersion: string = "1.0") => {
   const origin = getOrigin();

@@ -1,8 +1,8 @@
 # Debian pinned by digest so the base cannot move under us between builds.
-FROM debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad AS base
+FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS base
 
 # Bump this to force an update of the apt repositories
-ENV MIN_UPDATE_DATE="2026-10-24"
+ENV MIN_UPDATE_DATE="2026-12-19"
 
 RUN <<EOR
 apt-get update
@@ -19,9 +19,9 @@ WORKDIR /app
 # ---- uv and the managed CPython the whole build runs on ----
 FROM base AS uv
 
-# uv pinned by SHA256 digest for supply chain security (uv 0.13.5).
-# Verify with: gh attestation verify --owner astral-sh oci://ghcr.io/astral-sh/uv@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff
-COPY --from=ghcr.io/astral-sh/uv@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff /uv /uvx /bin/
+# uv pinned by SHA256 digest for supply chain security (uv 0.13.15).
+# Verify with: gh attestation verify --owner astral-sh oci://ghcr.io/astral-sh/uv@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027
+COPY --from=ghcr.io/astral-sh/uv@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 /uv /uvx /bin/
 
 ENV UV_COMPILE_BYTECODE=1
 ENV UV_LINK_MODE=copy
@@ -31,7 +31,7 @@ ENV UV_PROJECT_ENVIRONMENT=/venv
 
 # Integrity is verified against SHA256 checksums embedded in the uv binary.
 # python-build-standalone statically links most C deps (ssl, ffi, sqlite, zlib).
-RUN uv python install 3.14.9
+RUN uv python install 3.14.11
 
 COPY --chmod=0755 strip-python.sh /usr/local/bin/strip-python
 
@@ -201,11 +201,11 @@ RUN strip-python
 # cc-debian13 provides glibc, libgcc and libstdc++; every other system library
 # the interpreter and the C extensions need comes from the shared-libs stage.
 # Debug with: docker run --entrypoint='' gcr.io/distroless/cc-debian13:debug-nonroot sh
-# Pinned by digest (cc-debian13:nonroot, 2026-10-24). Verify with:
+# Pinned by digest (cc-debian13:nonroot, 2026-12-19). Verify with:
 # cosign verify gcr.io/distroless/cc-debian13@sha256:<digest> \
 #   --certificate-oidc-issuer https://accounts.google.com \
 #   --certificate-identity keyless@distroless.iam.gserviceaccount.com
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:83b9b50586253821cf63ffcec87d3d94265a093ad30da232039af962dd8f4edf AS runtime-distroless-prod
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runtime-distroless-prod
 ARG DEPLOYCENTER_STATIC_ROOT=/data/static
 
 WORKDIR /app

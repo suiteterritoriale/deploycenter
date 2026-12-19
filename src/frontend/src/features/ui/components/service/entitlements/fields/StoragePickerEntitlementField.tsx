@@ -11,50 +11,43 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ServiceAttribute } from "@/features/ui/components/service/ServiceAttribute";
 import { Spinner } from "@gouvfr-lasuite/ui-components";
-import { Entitlement } from "@/features/api/Repository";
+import { Entitlement } from "@/features/api/gen";
 import { ServiceBlockEntitlementFieldProps } from "@/features/ui/components/service/entitlements/ServiceBlockEntitlements";
 
 const DECIMALS = 2;
-// Order matters ! The biggest unit should be first.
-const UNITS = {
-  TB: 1000 * 1000 * 1000 * 1000,
-  GB: 1000 * 1000 * 1000,
-  MB: 1000 * 1000,
+
+type Unit = "TB" | "GB" | "MB";
+
+const UNIT_BYTES: Record<Unit, number> = {
+  TB: 1000 ** 4,
+  GB: 1000 ** 3,
+  MB: 1000 ** 2,
 };
+
+// Biggest first: fromBytes takes the first one the value reaches.
+const UNITS: Unit[] = ["TB", "GB", "MB"];
+
+const isUnit = (value: unknown): value is Unit =>
+  UNITS.some((unit) => unit === value);
 
 /**
  * Gets the value and unit from a number of bytes.
  * The number is formatted with the correct number of decimals.
  * The unit is the biggest unit possible if the number is greater than 1, otherwise the smallest unit.
  */
-const fromBytes = (bytes: number) => {
-  let out: [number, string] | undefined = undefined;
-  for (const unit in UNITS) {
-    const multiplier = UNITS[unit as keyof typeof UNITS];
-    if (bytes / multiplier >= 1) {
-      out = [bytes / multiplier, unit];
-      break;
-    }
-  }
-  if (!out) {
-    // If no unit is found, use the last unit.
-    const lastUnit = Object.keys(UNITS)[Object.keys(UNITS).length - 1];
-    const lastUnitMultiplier = UNITS[lastUnit as keyof typeof UNITS];
-    out = [bytes / lastUnitMultiplier, lastUnit];
-  }
-
-  // Format the number with the correct number of decimals.
-  out[0] = parseFloat(out[0].toFixed(DECIMALS));
-  return out;
+const fromBytes = (bytes: number): [number, Unit] => {
+  const unit = UNITS.find((u) => bytes / UNIT_BYTES[u] >= 1) ?? "MB";
+  return [parseFloat((bytes / UNIT_BYTES[unit]).toFixed(DECIMALS)), unit];
 };
 
 /**
  * Gets the number of bytes from a value and unit.
  */
-const toBytes = (value: number, unit: string) => {
-  const multiplier = UNITS[unit as keyof typeof UNITS];
-  return value * multiplier;
-};
+const toBytes = (value: number, unit: Unit) => value * UNIT_BYTES[unit];
+
+/** The max_storage of an entitlement config, in bytes. */
+const maxStorage = (entitlement: Entitlement | undefined): number =>
+  entitlement?.config?.max_storage ?? 0;
 
 /**
  * Gets the translation prefix for an entitlement field.
@@ -72,9 +65,8 @@ export const StoragePickerEntitlementField = (
 ) => {
   const { t } = useTranslation();
   const [value, unit] = useMemo(
-    () =>
-      fromBytes(parseInt(props.entitlement?.config.max_storage as string) || 0),
-    [props.entitlement?.config.max_storage]
+    () => fromBytes(maxStorage(props.entitlement)),
+    [props.entitlement]
   );
 
   const modal = useModal({
@@ -97,7 +89,7 @@ export const StoragePickerEntitlementField = (
           value ? `${value} ${unit}` : t(`${translationPrefix}.zero_value`)
         }
         onClick={() => modal.open()}
-        interactive={true}
+        interactive={!props.isReadOnly}
       />
     </>
   );
@@ -114,15 +106,13 @@ const StoragePickerEntitlementFieldModal = (
   );
   const { t } = useTranslation();
 
-  const [initialValue, initialUnit] = fromBytes(
-    parseInt(props.entitlement?.config.max_storage as string) || 0
-  );
+  const [initialValue, initialUnit] = fromBytes(maxStorage(props.entitlement));
 
   const [value, setValue] = useState(initialValue);
   const [unit, setUnit] = useState(initialUnit);
   const [isLoading, setIsLoading] = useState(false);
 
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+  const submit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsLoading(true);
 
@@ -132,10 +122,10 @@ const StoragePickerEntitlementFieldModal = (
     props.onChangeSubscription(
       {
         is_active: props.service.subscription?.is_active ?? false,
-        entitlements: [
+        entitlements_input: [
           {
             type: props.entitlement.type,
-            account_type: props.entitlement.account_type,
+            account_type: props.entitlement.account_type ?? "",
             config: { max_storage: newStorageValue },
           },
         ],
@@ -207,8 +197,10 @@ const StoragePickerEntitlementFieldModal = (
             )}
             value={unit}
             clearable={false}
-            onChange={(e) => setUnit(e.target.value as string)}
-            options={Object.keys(UNITS).map((unit) => ({
+            onChange={(e) => {
+              if (isUnit(e.target.value)) setUnit(e.target.value);
+            }}
+            options={UNITS.map((unit) => ({
               label: unit,
               value: unit,
             }))}

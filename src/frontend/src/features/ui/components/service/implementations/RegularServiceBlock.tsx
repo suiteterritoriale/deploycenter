@@ -1,11 +1,11 @@
-import { Organization, Service } from "@/features/api/Repository";
+import { Organization, OrganizationService } from "@/features/api/gen";
 import {
   ServiceBlock,
   useServiceBlock,
 } from "@/features/ui/components/service/ServiceBlock";
 
 export const RegularServiceBlock = (props: {
-  service: Service;
+  service: OrganizationService;
   organization: Organization;
 }) => {
   const blockProps = useServiceBlock(props.service, props.organization);

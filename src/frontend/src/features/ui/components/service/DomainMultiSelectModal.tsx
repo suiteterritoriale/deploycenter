@@ -2,13 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon, Spinner } from "@gouvfr-lasuite/ui-components";
 import { Button, Input, Modal, ModalSize } from "@gouvfr-lasuite/ui-components";
-import { MutateOptions } from "@tanstack/react-query";
-import { Organization } from "@/features/api/Repository";
+import { MutateOptions, useQueryClient } from "@tanstack/react-query";
+import { invalidateOrganization } from "@/features/api/cache";
+import {
+  Organization,
+  PatchedProConnectDomainsUpdateRequest,
+  ProConnectDomains,
+  useOperatorsOrganizationsProconnectDomainsPartialUpdate,
+} from "@/features/api/gen";
 import { errorToString } from "@/features/api/APIError";
 import { useAuth } from "@/features/auth/Auth";
-import { useOperatorContext } from "@/features/layouts/components/GlobalLayout";
+import { useOperatorContext } from "@/features/providers/operator";
 import { DOMAIN_RE } from "@/features/ui/components/service/domainName";
-import { useMutationUpdateOrganizationProconnectDomains } from "@/hooks/useQueries";
 
 /**
  * The ProConnect domains manager.
@@ -35,7 +40,7 @@ export type DomainMultiSelectModalProps = {
   isOpen: boolean;
   onClose: () => void;
   organization: Organization;
-  instanceName: string;
+  instanceName: string | null;
   idpId?: string;
   // Whether the subscription is active — a routed domain is only actually live
   // (en ligne) when it is; otherwise it's configured but offline.
@@ -62,7 +67,7 @@ const badgeStyle: React.CSSProperties = {
 // Collectivité types that are in scope of the RPNT service-public.gouv.fr declaration.
 const COLLECTIVITE_TYPES = ["commune", "epci", "departement", "region"];
 
-type Buckets = Organization["proconnect_domains"];
+type Buckets = ProConnectDomains;
 const BUCKET_ORDER = [
   "dpnt",
   "candidates",
@@ -127,8 +132,14 @@ export const DomainMultiSelectModal = (props: DomainMultiSelectModalProps) => {
   const { user } = useAuth();
   const isSuperUser = user?.is_superuser ?? false;
   const { operatorId } = useOperatorContext();
+  const queryClient = useQueryClient();
   const { mutate: updateProconnectDomains, isPending: isBucketPending } =
-    useMutationUpdateOrganizationProconnectDomains();
+    useOperatorsOrganizationsProconnectDomainsPartialUpdate({
+      mutation: {
+        onSuccess: (_data, { operatorId, id }) =>
+          invalidateOrganization(queryClient, operatorId, id),
+      },
+    });
 
   const [selected, setSelected] = useState<string[]>(props.routed);
   const [newDomain, setNewDomain] = useState("");
@@ -156,18 +167,10 @@ export const DomainMultiSelectModal = (props: DomainMultiSelectModalProps) => {
   const requested = pd.requested;
   const discarded = pd.discarded;
 
-  const saveDomains = (payload: {
-    manual?: string[];
-    requested?: string[];
-    discarded?: string[];
-  }) => {
+  const saveDomains = (data: PatchedProConnectDomainsUpdateRequest) => {
     setBucketError(null);
     updateProconnectDomains(
-      {
-        operatorId,
-        organizationId: props.organization.id,
-        payload,
-      },
+      { operatorId, id: props.organization.id, data },
       // Surface the backend detail (e.g. the domain it rejected as malformed)
       // instead of a generic failure message.
       { onError: (error) => setBucketError(errorToString(error)) }
@@ -239,7 +242,7 @@ export const DomainMultiSelectModal = (props: DomainMultiSelectModalProps) => {
     setSelected((prev) => prev.filter((d) => d !== domain));
   };
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsPending(true);
     setSaveErrorMessage(null);

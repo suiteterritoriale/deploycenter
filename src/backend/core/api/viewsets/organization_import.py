@@ -70,14 +70,29 @@ class ScopeSerializer(serializers.Serializer):
     epcis = ScopeEpciSerializer(many=True)
 
 
+class PreviewOrganizationSerializer(serializers.Serializer):
+    """An organization a line of the preview names."""
+
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    type = serializers.CharField()
+    code_insee = serializers.CharField(allow_null=True)
+    siren = serializers.CharField(allow_null=True)
+    departement_code_insee = serializers.CharField(allow_null=True)
+    population = serializers.IntegerField(allow_null=True)
+
+
 class PreviewEntrySerializer(serializers.Serializer):
     """One line of the preview."""
 
-    code = serializers.CharField()
-    status = serializers.CharField(
-        help_text=("One of: new, existing, outside_scope, not_found, invalid.")
+    code = serializers.CharField(
+        help_text="The code as typed, cleaned up; the whole line when it is invalid."
     )
-    organization = serializers.DictField(allow_null=True)
+    status = serializers.ChoiceField(choices=organization_import.STATUSES)
+    organization = PreviewOrganizationSerializer(
+        allow_null=True,
+        help_text="Null for a line that is invalid or matches nothing.",
+    )
 
 
 class PreviewResponseSerializer(ScopeSerializer):

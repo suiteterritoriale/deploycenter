@@ -1,4 +1,4 @@
-import { baseApiUrl, isJson } from "./utils";
+import { getOrigin, isJson } from "./utils";
 import { APIError } from "./APIError";
 
 /**
@@ -27,41 +27,46 @@ const redirect = (url: string, saveRedirectAfterLoginUrl = true) => {
   window.location.href = url;
 };
 
+// The error type of the generated hooks. Orval passes the error body type of
+// the operation, which the API does not describe.
+// https://github.com/orval-labs/orval/issues/258
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export type ErrorType<_E> = APIError;
+
 export interface fetchAPIOptions {
   redirectOn40x?: boolean;
 }
 
-export const fetchAPI = async (
-  input: string,
-  init?: RequestInit & { params?: Record<string, string> },
-  options?: fetchAPIOptions
-) => {
-  const apiUrl = new URL(`${baseApiUrl("1.0")}${input}`);
-  if (init?.params) {
-    Object.entries(init.params).forEach(([key, value]) => {
-      apiUrl.searchParams.set(key, value);
-    });
-  }
+/**
+ * The fetch of the generated API client: `pathname` is the absolute path of
+ * the route, `/api/v1.0/...`. Resolves to `{status, data, headers}`, the shape
+ * the generated response types describe.
+ */
+export const fetchAPI = async <T>(
+  pathname: string,
+  { redirectOn40x = true, ...init }: RequestInit & fetchAPIOptions = {}
+): Promise<T> => {
   const csrfToken = getCSRFToken();
-
-  const response = await fetch(apiUrl, {
+  const response = await fetch(`${getOrigin()}${pathname}`, {
     ...init,
     credentials: "include",
     headers: {
-      ...init?.headers,
+      ...init.headers,
       "Content-Type": "application/json",
       ...(csrfToken && { "X-CSRFToken": csrfToken }),
     },
   });
 
-  const redirectOn40x = options?.redirectOn40x ?? true;
   if (response.status === 401 && redirectOn40x) {
     redirect("/?reason=unauthorized");
     // So that the app can handle the error and not show a toast by verifying the error code.
     throw new APIError(response.status);
   }
 
-  if (response.status === 403 && redirectOn40x) {
+  // Only a page the user cannot see redirects. A refused action throws, and
+  // its error shows where the action was made.
+  const isRead = (init.method ?? "GET").toUpperCase() === "GET";
+  if (response.status === 403 && redirectOn40x && isRead) {
     // We don't want to save the attempted url when having a 403 error because
     // it would be a redirect loop and it means we know that the user is not
     // allowed to access the page.
@@ -71,7 +76,8 @@ export const fetchAPI = async (
   }
 
   if (response.ok) {
-    return response;
+    const data: unknown = response.status === 204 ? null : await response.json();
+    return { status: response.status, data, headers: response.headers } as T;
   }
 
   const data = await response.text();

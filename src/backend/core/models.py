@@ -984,6 +984,19 @@ class Service(BaseModel):
             return f"{settings.API_PUBLIC_URL}servicelogo/{self.id}/"
         return None
 
+    def missing_required_services(self, organization: Organization):
+        """The required services the organization has no active subscription to,
+        whichever operator holds it."""
+        return self.required_services.exclude(
+            models.Exists(
+                ServiceSubscription.objects.filter(
+                    service=models.OuterRef("pk"),
+                    organization=organization,
+                    is_active=True,
+                )
+            )
+        )
+
     def can_activate(self, organization: Organization, operator: "Operator" = None):
         """
         Check if the service can be activated for the given organization.
@@ -992,19 +1005,8 @@ class Service(BaseModel):
             tuple: (can_activate: bool, reason: str | None)
         """
         # Check required services first
-        required_services_count = self.required_services.count()
-        if required_services_count:
-            subscribed_required_count = (
-                self.required_services.all()
-                .filter(
-                    subscriptions__organization=organization,
-                    subscriptions__is_active=True,
-                )
-                .distinct()
-                .count()
-            )
-            if subscribed_required_count < required_services_count:
-                return (False, "missing_required_services")
+        if self.missing_required_services(organization).exists():
+            return (False, "missing_required_services")
 
         # Check population limits
         effective_config = OperatorServiceConfig.get_effective_service_config(

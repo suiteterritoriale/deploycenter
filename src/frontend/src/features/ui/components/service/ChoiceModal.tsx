@@ -41,7 +41,7 @@ export const ChoiceModal = (props: {
     return () => clearTimeout(spinnerTimeout.current);
   }, []);
 
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+  const submit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsPending(true);
     spinnerTimeout.current = setTimeout(() => setShowSpinner(true), 600);

@@ -223,6 +223,13 @@ class Base(Configuration):
             environ_name="SPECTACULAR_SETTINGS_ENABLE_DJANGO_DEPLOY_CHECK",
         ),
         "COMPONENT_SPLIT_REQUEST": True,
+        # One name for a set of choices used by several fields.
+        "ENUM_NAME_OVERRIDES": {
+            "WebsiteModeEnum": "core.services.domains.WEBSITE_MODES",
+            "EntitlementTypeEnum": "core.models.Entitlement.EntitlementType",
+            "BalChannelEnum": "core.services.bal.CHANNELS",
+            "AddOrganizationStatusEnum": "core.services.organization_import.STATUSES",
+        },
         # OTHER SETTINGS
         "SWAGGER_UI_DIST": "SIDECAR",  # shorthand to use the sidecar instead
         "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
@@ -740,8 +747,9 @@ class Production(Base):
     # In other cases, you should comment the following line to avoid security issues.
     # SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-    SECURE_HSTS_SECONDS = 60
-    SECURE_HSTS_PRELOAD = True
+    # One year. Not preloaded: the browsers' list is hard to leave.
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_PRELOAD = False
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_SSL_REDIRECT = True
     SECURE_REDIRECT_EXEMPT = ["^__lbheartbeat__", "^__heartbeat__"]

@@ -1,0 +1,754 @@
+.dc__services__list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2rem;
+  overflow: hidden;
+  padding: 12px 8px;
+
+  &--fetching {
+    pointer-events: none;
+    animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  @keyframes pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.5;
+    }
+  }
+}
+
+.dc__organization__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 24px 32px;
+
+  &__top {
+    display: flex;
+    align-items: center;
+
+    &__name {
+      font-size: 36px;
+      font-weight: 700;
+      line-height: 36px;
+    }
+
+    &__code_postal {
+      font-size: 20px;
+      font-weight: 400;
+      color: var(--c--theme--colors--greyscale-600);
+      position: relative;
+      bottom: 2px;
+    }
+  }
+
+  &__details {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6rem;
+    align-items: center;
+    margin-top: 20px;
+
+    &__item {
+      display: flex;
+      flex-direction: column;
+
+      &__label {
+        order: 1;
+        font-size: 16px;
+        font-weight: 400;
+        color: var(--c--theme--colors--greyscale-600);
+      }
+
+      &__value {
+        order: 2;
+        font-size: 22px;
+        font-weight: 700;
+
+        &--contact {
+          font-size: 0.7rem;
+          font-weight: normal;
+        }
+      }
+    }
+  }
+
+  &__image {
+    width: 248px;
+    height: 152px;
+    background-image: url("/assets/organization.svg");
+    background-size: contain;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+}
+
+.dc__service__block {
+  border: 1px solid var(--c--theme--colors--greyscale-200);
+  box-shadow: 0 4px 10px 0 rgba(0, 0, 0, 0.05);
+  padding: 16px;
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+
+  &__other-operator-banner {
+    background-color: var(--c--theme--colors--primary-100);
+    color: var(--c--theme--colors--primary-800);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 12px;
+    margin: -16px -16px 16px -16px;
+    border-radius: 3px 3px 0 0;
+    text-align: center;
+  }
+
+  &__transfer {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 8px;
+  }
+
+  &--disabled {
+    background-color: var(--c--theme--colors--greyscale-050);
+
+    // The header is not faded as a whole: it would become a stacking context
+    // and the switch tooltip would be painted under the body.
+    > :not(.dc__service__block__transfer):not(.dc__service__block__header),
+    .dc__service__block__header__title,
+    .dc__service__block__switch-wrapper {
+      opacity: 0.7;
+    }
+  }
+
+  &__header {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    justify-content: space-between;
+    height: 48px;
+    border-bottom: 1px solid var(--c--theme--colors--greyscale-200);
+    padding-bottom: 8px;
+    margin-bottom: 16px;
+
+    .c__checkbox {
+      flex-shrink: 0;
+    }
+
+    .c__switch__rail__wrapper:has(input:checked):has(input:disabled)
+      .c__switch__rail {
+      background-color: var(--c--components--forms-switch--accent-color);
+    }
+
+    &__title {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      height: 100%;
+      min-width: 0;
+      // Clip here and not on the header: the switch tooltip is rendered inline
+      // and must be able to overflow the header.
+      overflow: hidden;
+    }
+
+    &__switch {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    &__name-wrapper {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    &__name {
+      font-size: 16px;
+      font-weight: 700;
+      max-height: 100%;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      display: -webkit-box;
+      overflow: hidden;
+    }
+
+    &__instance_name {
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--c--theme--colors--greyscale-600);
+      line-height: 1.2;
+      a {
+        color: var(--c--theme--colors--greyscale-600);
+        text-decoration: none;
+        &:hover {
+          text-decoration: underline;
+        }
+      }
+    }
+
+    &__logo {
+      display: flex;
+      align-items: center;
+
+      img {
+        width: 40px;
+        height: 40px;
+        object-fit: contain;
+      }
+    }
+  }
+
+  &__description {
+    font-size: 14px;
+    color: var(--c--theme--colors--greyscale-400);
+    font-style: italic;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__status {
+    margin-top: 1rem;
+  }
+
+  &__body {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    gap: 16px;
+    padding: 8px;
+
+    &__content {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+  }
+
+  &__values {
+    &__item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 30px;
+      color: var(--c--theme--colors--greyscale-600);
+      font-size: 14px;
+      font-weight: 400;
+
+      &__value {
+        color: var(--c--theme--colors--greyscale-900);
+        font-weight: 500;
+      }
+    }
+  }
+
+  &__goto {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    a:first-child {
+      text-decoration: underline;
+      color: var(--c--theme--colors--greyscale-600);
+      font-size: 14px;
+      font-weight: 400;
+    }
+  }
+
+  &__entitlements {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  &__footer {
+    margin-top: auto;
+    padding-top: 8px;
+  }
+}
+
+.dc__service__attribute__error {
+  color: var(--c--theme--colors--danger-500);
+  font-size: 12px;
+  font-weight: 400;
+  margin-top: 4px;
+}
+
+.dc__service__warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--c--theme--colors--warning-500);
+  font-size: 12px;
+  font-weight: 400;
+
+  a {
+    color: var(--c--theme--colors--warning-500);
+  }
+}
+
+.dc__service__info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--c--theme--colors--info-600);
+  font-size: 12px;
+  font-weight: 400;
+
+  a {
+    color: var(--c--theme--colors--info-600);
+  }
+}
+
+.dc__service__attribute__container {
+  display: grid;
+  grid-template-columns: repeat(1, 1fr);
+  gap: 12px;
+}
+
+.dc__service__attribute_text {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--c--theme--colors--greyscale-600);
+}
+
+.dc__service__attribute__top {
+  display: flex;
+  // flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+
+  gap: 8px;
+
+  &__name {
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--c--theme--colors--greyscale-600);
+  }
+
+  &__value {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--c--theme--colors--primary-500);
+    border: 1px solid var(--c--theme--colors--greyscale-200);
+    padding: 4px 8px;
+    border-radius: 4px;
+    display: inline-flex;
+    background-color: transparent;
+    cursor: pointer;
+    font-family: var(--c--theme--font--families--base);
+    transition: all 0.1s ease-in-out;
+    flex-shrink: 0;
+    user-select: text;
+    flex-direction: column;
+
+    &:hover:not(:disabled) {
+      background-color: var(--c--theme--colors--primary-100);
+      border-color: var(--c--theme--colors--primary-100);
+    }
+
+    &:disabled {
+      cursor: default;
+    }
+  }
+}
+
+.dc__service__attribute__modal__content {
+  &__help {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--c--theme--colors--greyscale-600);
+    margin-bottom: 8px;
+  }
+
+  .c__radio input {
+    border-width: 2px;
+    aspect-ratio: 1;
+  }
+}
+
+.dc__organization__tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 2px solid var(--c--theme--colors--greyscale-200);
+  margin: 0 32px;
+
+  &__tab {
+    padding: 10px 20px;
+    border: none;
+    background: none;
+    cursor: pointer;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--c--theme--colors--greyscale-600);
+    border-bottom: 2px solid transparent;
+    margin-bottom: -2px;
+    font-family: var(--c--theme--font--families--base);
+    transition: all 0.15s ease-in-out;
+
+    &:hover {
+      color: var(--c--theme--colors--primary-500);
+    }
+
+    &--active {
+      color: var(--c--theme--colors--primary-500);
+      border-bottom-color: var(--c--theme--colors--primary-500);
+      font-weight: 600;
+    }
+  }
+}
+
+.dc__accounts {
+  padding: 0 32px;
+
+  &__operator-admin-setting {
+    background: var(--c--theme--colors--greyscale-100);
+    border: 1px solid var(--c--theme--colors--greyscale-200);
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin-top: 1rem;
+  }
+
+  &__ellipsis {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: block;
+  }
+
+  &__roles-cell {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .c__datagrid.dc__accounts__list {
+    .c__datagrid__table__container > table tbody tr + tr {
+      border-top: 1px solid var(--c--theme--colors--greyscale-200);
+    }
+  }
+
+  &__toolbar {
+    display: flex;
+    gap: 1rem;
+    align-items: flex-end;
+    margin-bottom: 1rem;
+    padding-top: 1rem;
+
+    &__add {
+      flex-shrink: 0;
+      align-self: center;
+      white-space: nowrap;
+    }
+  }
+
+  &__modal__fields {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  &__modal__roles {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    margin-top: 0.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--c--theme--colors--greyscale-200);
+
+    &__group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+
+      &__title {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0;
+        color: var(--c--theme--colors--greyscale-800);
+      }
+
+      &__description {
+        font-size: 13px;
+        margin: 0;
+        color: var(--c--theme--colors--greyscale-600);
+      }
+    }
+
+    &__checkboxes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 1.5rem;
+
+      .c__checkbox--disabled {
+        --c--components--forms-checkbox--label--color-disabled: var(--c--theme--colors--greyscale-500);
+
+        .c__checkbox__wrapper input {
+          cursor: not-allowed;
+          background-color: var(--c--theme--colors--greyscale-100);
+        }
+      }
+    }
+  }
+
+  &__edit {
+    &__info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+
+      &__label {
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--c--theme--colors--greyscale-600);
+      }
+
+      &__value {
+        font-size: 14px;
+        font-weight: 500;
+      }
+    }
+
+    &__services {
+      margin-top: 0.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+
+      &__title {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0;
+        color: var(--c--theme--colors--greyscale-800);
+      }
+    }
+  }
+}
+
+.dc__domains-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  line-height: 1.2;
+}
+
+.dc__service__admins-summary {
+  font-size: 11px;
+  color: var(--c--theme--colors--greyscale-500);
+  margin-top: 8px;
+
+  &__link {
+    font-size: inherit;
+    color: var(--c--theme--colors--primary-500);
+    text-decoration: underline;
+
+    &:hover {
+      color: var(--c--theme--colors--primary-700);
+    }
+  }
+
+  &__note {
+    font-style: italic;
+    margin-top: 2px;
+  }
+}
+
+// Domains service modal: one block per domain (name + website configuration),
+// taller rows than the ProConnect domain list they share their styles with.
+.dc__domains-modal {
+  // Chained with the class it overrides: the two are applied to the same element
+  // and .dc__domain-selector__list is declared later in this file, so at equal
+  // specificity it would win on source order alone.
+  &__list.dc__domain-selector__list {
+    max-height: 380px;
+    gap: 1rem;
+  }
+
+  &__item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--c--theme--colors--greyscale-200);
+
+    &:last-child {
+      padding-bottom: 0;
+      border-bottom: none;
+    }
+
+    &__header {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    &__checks {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem 1rem;
+    }
+
+    &__website {
+      display: flex;
+      gap: 0.5rem;
+      align-items: flex-start;
+
+      // 55/45 between the mode select and the value it configures: a redirection
+      // url needs the room more than the mode label does.
+      .c__field {
+        flex: 45 1 0;
+        margin-bottom: 0;
+      }
+
+      > .c__field:first-child {
+        flex: 55 1 0;
+      }
+
+      // The theme's disabled colour is a translucent white: invisible on the
+      // white menu, where a mode we cannot offer is shown on purpose.
+      .c__select__menu__item--disabled {
+        color: var(--c--contextuals--content--palette--gray--primary);
+        font-style: italic;
+      }
+    }
+  }
+
+  // One verdict of the domain check (delegation, RPNT 1.2).
+  &__check {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 12px;
+    color: var(--c--theme--colors--greyscale-600);
+
+    &--ok {
+      color: var(--c--theme--colors--success-600);
+    }
+
+    &--warning {
+      color: var(--c--theme--colors--warning-500);
+    }
+
+    a {
+      display: flex;
+      color: inherit;
+      text-decoration: none;
+    }
+  }
+
+  &__nameservers {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+
+    &__inputs {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.5rem;
+    }
+  }
+}
+
+.dc__domain-selector {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-top: 0.5rem;
+
+  &__list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    max-height: 250px;
+    overflow-y: auto;
+    padding: 0.75rem;
+    background: var(--c--theme--colors--greyscale-050);
+    border-radius: 4px;
+    border: 1px solid var(--c--theme--colors--greyscale-200);
+  }
+
+  &__item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+
+    &__name {
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    &__delete {
+      margin-left: auto;
+    }
+  }
+
+  &__suggested {
+    font-size: 11px;
+    color: var(--c--theme--colors--primary-500);
+    font-style: italic;
+    margin-left: auto;
+  }
+
+  &__empty {
+    font-size: 13px;
+    color: var(--c--theme--colors--greyscale-500);
+    font-style: italic;
+    margin: 0;
+    text-align: center;
+    padding: 1rem;
+  }
+
+  &__error {
+    font-size: 13px;
+    color: var(--c--theme--colors--danger-600);
+    margin: 0;
+  }
+
+  &__add {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+
+    .c__field {
+      flex: 1;
+      margin-bottom: 0;
+
+      .c__input__wrapper {
+        align-items: center;
+      }
+
+      .labelled-box__children {
+        padding-top: 0;
+      }
+    }
+
+    > button {
+      flex-shrink: 0;
+      height: 3.5rem;
+    }
+  }
+}
+
+.dc__organization__resolver {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+
+  > * {
+    margin: 1em 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--c--theme--colors--greyscale-600, #666);
+  }
+}

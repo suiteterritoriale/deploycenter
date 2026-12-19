@@ -9,6 +9,7 @@ from django.conf import settings
 from django.db.models import BooleanField, Case, Exists, OuterRef, Q, Value, When
 
 import rest_framework as drf
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import serializers
 from rest_framework.response import Response
@@ -29,7 +30,12 @@ from core.entitlements.resolvers.entitlement_resolver import (
 from core.entitlements.resolvers.piggyback_access_entitlement_resolver import (
     PiggybackAccessEntitlementResolver,
 )
-from core.tasks.metrics import scrape_service_usage_metrics, store_service_metrics
+from core.tasks.metrics import (
+    ORGANIZATION_ID_KEYS,
+    _extract_org_identifiers,
+    scrape_service_usage_metrics,
+    store_service_metrics,
+)
 
 
 class EntitlementOperatorSerializer(OperatorSerializer):
@@ -90,6 +96,13 @@ class EntitlementUsageMetricsPushSerializer(serializers.Serializer):
         tolerant as the scrape path (bad rows are logged and skipped).
         """
         for index, item in enumerate(value):
+            if any(
+                item.get(key) is not None and not isinstance(item[key], str)
+                for key in ORGANIZATION_ID_KEYS
+            ):
+                raise serializers.ValidationError(
+                    f"Item {index}: organization identifiers must be strings."
+                )
             if item.get("account") is not None and not isinstance(
                 item["account"], dict
             ):
@@ -108,8 +121,7 @@ class EntitlementUsageMetricsPushSerializer(serializers.Serializer):
 def _refresh_usage_metrics(entitlement_context, entitlements_by_type, usage_metrics):
     """
     Store caller-pushed usage metrics and scrape the scopes they don't cover.
-    The caller is the service itself, so pushed items are as trusted as its
-    usage_metrics_endpoint.
+    Items about another organization than the queried siret are dropped.
     """
     service = entitlement_context["service"]
     account_type = entitlement_context["account_type"]
@@ -125,6 +137,13 @@ def _refresh_usage_metrics(entitlement_context, entitlements_by_type, usage_metr
         entitlements_by_priority = get_entitlements_by_priority(entitlements_of_type)
         if entitlements_by_priority.get("organization"):
             scrape_organization = True
+
+    # The caller may only push metrics about the organization it asks about.
+    siret = entitlement_context["organization"].siret
+    if usage_metrics:
+        usage_metrics = [
+            item for item in usage_metrics if _extract_org_identifiers(item)[0] == siret
+        ]
 
     # Store the pushed metrics and skip the scrape for each account type
     # they cover.
@@ -245,6 +264,11 @@ class EntitlementView(APIView):
 
     permission_classes = [permissions.ServiceAuthenticationPermission]
 
+    @extend_schema(
+        operation_id="entitlements_resolve",
+        parameters=[EntitlementViewSerializer],
+        responses=OpenApiTypes.OBJECT,
+    )
     def get(self, request):
         """
         Get entitlements.
@@ -252,6 +276,7 @@ class EntitlementView(APIView):
         return self._resolve_entitlements(request)
 
     @extend_schema(
+        parameters=[EntitlementViewSerializer],
         request=EntitlementUsageMetricsPushSerializer,
         responses={200: OpenApiResponse(description="Same response as GET.")},
     )
@@ -261,6 +286,7 @@ class EntitlementView(APIView):
 
         Additionally accepts an optional JSON body:
         {"usage_metrics": [<items in the usage_metrics_endpoint format>]}
+        Items must carry the queried siret, the others are ignored.
         Pushed items are stored as if they had been scraped, and suppress the
         HTTP scrape back to the service for each account type they cover
         (the query param account_type and/or "organization"). Scopes not

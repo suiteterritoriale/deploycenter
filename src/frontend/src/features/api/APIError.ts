@@ -1,37 +1,45 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import i18n from "@/features/i18n/initI18n";
 import { AppError } from "../errors/AppError";
 
 export class APIError extends Error {
-  data?: any;
+  // The parsed JSON body of the response, when it had one.
+  data?: unknown;
   code: number;
 
-  constructor(code: number, data?: any) {
+  constructor(code: number, data?: unknown) {
     super();
     this.data = data;
     this.code = code;
   }
 }
 
+// One field of a DRF error body: a message, or a list of messages.
+const fieldErrorToString = (value: unknown): string =>
+  Array.isArray(value)
+    ? value.map(fieldErrorToString).join("\n")
+    : typeof value === "string"
+      ? value
+      : JSON.stringify(value);
+
 export const errorToString = (error: unknown): string => {
   if (typeof error === "string") {
     return error;
   }
   if (error instanceof APIError) {
-    // If there is a data, it means that the error is a JSON object
-    if (error.data) {
-      /**
-       * This is made to handle full text errors from the API like:
-       *
-       * "title": [
-       *   "The title field is required."
-       *  ]
-       */
-      return Object.entries(error.data)
-        .map(([, value]) => `${value}`)
-        .join("\n");
+    /**
+     * A JSON body holds full text errors from the API, like:
+     *
+     * "title": [
+     *   "The title field is required."
+     *  ]
+     */
+    if (typeof error.data === "string" && error.data) {
+      return error.data;
     }
-    // If there is no data, it means that the error is a string, probably a complicated html error.
+    if (error.data && typeof error.data === "object") {
+      return Object.values(error.data).map(fieldErrorToString).join("\n");
+    }
+    // No JSON body: probably a complicated html error.
     return i18n.t("api.error.unexpected");
   }
   // We want to show the error message from the AppError only. Not message from the Error class as they

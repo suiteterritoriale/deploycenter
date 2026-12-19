@@ -7,7 +7,7 @@ echo "-----> Running post-frontend script"
 
 # Move the frontend build to the web server root and clean up
 mkdir -p build/
-mv src/frontend/out build/frontend-out
+mv src/frontend/dist build/frontend-out
 
 mv src/backend/* ./
 
@@ -16,9 +16,9 @@ mv src/backend/* ./
 # stays in /tmp and out of the slug.
 # GO_VERSION must be the go directive of src/caddy/go.mod (build.sh
 # checks it), and the golang image in src/frontend/Dockerfile.
-GO_VERSION="1.27.3"
+GO_VERSION="1.27.5"
 # When upgrading, take the linux-amd64 checksum from https://go.dev/dl/
-GO_SHA256_AMD64="65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
+GO_SHA256_AMD64="174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
 curl -fsSL -o /tmp/go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
 echo "${GO_SHA256_AMD64}  /tmp/go.tar.gz" | sha256sum -c -
 tar -xzf /tmp/go.tar.gz -C /tmp
@@ -38,4 +38,4 @@ cp src/caddy/Caddyfile ./Caddyfile
 # The Scalingo Python buildpack detects the app from uv.lock (moved to the root
 # by the mv above) and requires .python-version to pick the interpreter. Keep
 # this in step with requires-python in src/backend/pyproject.toml.
-echo "3.14.9" > .python-version
+echo "3.14.11" > .python-version

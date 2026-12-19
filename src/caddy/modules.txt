@@ -97,6 +97,7 @@ tls.ech.publishers.dns
 tls.get_certificate.http
 tls.get_certificate.tailscale
 tls.handshake_match.local_ip
+tls.handshake_match.not
 tls.handshake_match.remote_ip
 tls.handshake_match.sni
 tls.handshake_match.sni_regexp

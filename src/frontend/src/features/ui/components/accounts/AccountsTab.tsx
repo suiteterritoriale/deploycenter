@@ -11,17 +11,33 @@ import {
 import { Icon } from "@gouvfr-lasuite/ui-components";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useRouter } from "next/router";
+import { getRouteApi } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import {
-  useOrganization,
-  useOrganizationAccounts,
-  useOrganizationServices,
-  useMutationDeleteAccount,
-  useMutationUpdateOperatorOrganizationRole,
-} from "@/hooks/useQueries";
-import { sortModelToOrdering, Account } from "@/features/api/Repository";
-import { GLOBAL_ROLES, getServiceRoles } from "@/features/accounts/roles";
+  invalidateOrganization,
+  invalidateOrganizationAccounts,
+} from "@/features/api/cache";
+import {
+  Account,
+  AccountServiceLinkRole,
+  useAccountsDestroy,
+  useOperatorsOrganizationsAccountsList,
+  useOperatorsOrganizationsOperatorRolePartialUpdate,
+  useOperatorsOrganizationsRetrieve,
+} from "@/features/api/gen";
+import { useOrganizationServices } from "@/hooks/useQueries";
+import { sortModelToOrdering } from "@/features/api/utils";
+import {
+  BAL_CHANNELS,
+  GLOBAL_ROLES,
+  getServiceRoles,
+} from "@/features/accounts/roles";
+import { selectedValue } from "@/features/ui/utils/select";
 import { AccountModal } from "./AccountModal";
+
+const organizationRoute = getRouteApi(
+  "/operators/$operator_id/organizations/$id"
+);
 
 interface AccountsTabProps {
   operatorId: string;
@@ -33,27 +49,34 @@ export const AccountsTab = ({
   organizationId,
 }: AccountsTabProps) => {
   const { t } = useTranslation();
-  const router = useRouter();
+  const navigate = organizationRoute.useNavigate();
+  const urlSearch = organizationRoute.useSearch();
   const modals = useModals();
-  const deleteAccount = useMutationDeleteAccount();
-  const updateOperatorRole = useMutationUpdateOperatorOrganizationRole();
-  const { data: organization } = useOrganization(operatorId, organizationId);
+  const queryClient = useQueryClient();
+  const deleteAccount = useAccountsDestroy({
+    mutation: {
+      onSuccess: () =>
+        invalidateOrganizationAccounts(queryClient, operatorId, organizationId),
+    },
+  });
+  const updateOperatorRole = useOperatorsOrganizationsOperatorRolePartialUpdate({
+    mutation: {
+      onSuccess: () =>
+        invalidateOrganization(queryClient, operatorId, organizationId),
+    },
+  });
+  const organization = useOperatorsOrganizationsRetrieve(
+    operatorId,
+    organizationId
+  ).data?.data;
 
-  const roleFilter = (router.query.role as string) || "";
-  const typeFilter = (router.query.type as string) || "";
+  const roleFilter = urlSearch.role || "";
+  const typeFilter = urlSearch.type || "";
 
-  const setUrlFilter = (key: string, value: string) => {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { [key]: _, ...restQuery } = router.query;
-    const query: Record<string, string | string[] | undefined> = { ...restQuery };
-    if (value) {
-      query[key] = value;
-    }
-    router.push(
-      { pathname: router.pathname, query },
-      undefined,
-      { shallow: true }
-    );
+  const setUrlFilter = (key: "role" | "type", value: string) => {
+    void navigate({
+      search: (previous) => ({ ...previous, [key]: value || undefined }),
+    });
   };
 
   const setRoleFilter = (role: string) => setUrlFilter("role", role);
@@ -69,12 +92,10 @@ export const AccountsTab = ({
     pageSize: 20,
   });
 
-  const { data: services } = useOrganizationServices(
-    operatorId,
-    organizationId
-  );
+  const services = useOrganizationServices(operatorId, organizationId).data
+    ?.data;
 
-  const { data: accounts, isLoading } = useOrganizationAccounts(
+  const accountsQuery = useOperatorsOrganizationsAccountsList(
     operatorId,
     organizationId,
     {
@@ -85,8 +106,9 @@ export const AccountsTab = ({
       role: roleFilter || undefined,
     }
   );
+  const accounts = accountsQuery.data?.data;
 
-  const configuredServices = services?.results?.filter(
+  const configuredServices = services?.results.filter(
     (s) => s.operator_config
   );
 
@@ -112,7 +134,7 @@ export const AccountsTab = ({
     }
   }, [accounts]);
 
-  const searchTimeout = useRef<NodeJS.Timeout | null>(null);
+  const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
@@ -121,6 +143,27 @@ export const AccountsTab = ({
       }
     };
   }, []);
+
+  // What a service role is restricted to: Messages domains or BAL channels,
+  // nothing when it is not restricted.
+  const scopeLabels = (config: AccountServiceLinkRole): string[] => {
+    const { domains, channels } = config.scope;
+    if (channels && channels.length < BAL_CHANNELS.length) {
+      return BAL_CHANNELS.filter((c) => channels.includes(c)).map((c) =>
+        t(`accounts.scope.channels.${c}`)
+      );
+    }
+    return domains ?? [];
+  };
+
+  const confirmDelete = async (account: Account) => {
+    const decision = await modals.confirmationModal({
+      children: t("accounts.delete_confirmation"),
+    });
+    if (decision === "yes") {
+      deleteAccount.mutate({ id: account.id });
+    }
+  };
 
   const onSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
@@ -140,11 +183,11 @@ export const AccountsTab = ({
       <div className="dc__accounts__operator-admin-setting">
         <Checkbox
           label={t("accounts.operator_admins_have_admin_role")}
-          checked={organization?.operator_admins_have_admin_role === true}
+          checked={organization?.operator_admins_have_admin_role ?? false}
           onChange={(e) =>
             updateOperatorRole.mutate({
               operatorId,
-              organizationId,
+              id: organizationId,
               data: { operator_admins_have_admin_role: e.target.checked },
             })
           }
@@ -161,7 +204,7 @@ export const AccountsTab = ({
           label={t("accounts.filter.type")}
           value={typeFilter}
           onChange={(e) => {
-            setTypeFilter((e.target.value as string) || "");
+            setTypeFilter(selectedValue(e.target.value));
             if (pagination.page !== 1) {
               pagination.setPage(1);
             }
@@ -176,7 +219,7 @@ export const AccountsTab = ({
           label={t("accounts.filter.role")}
           value={roleFilter}
           onChange={(e) => {
-            setRoleFilter((e.target.value as string) || "");
+            setRoleFilter(selectedValue(e.target.value));
             if (pagination.page !== 1) {
               pagination.setPage(1);
             }
@@ -221,7 +264,7 @@ export const AccountsTab = ({
               <>
                 {t(
                   `accounts.filter.types.${params.row.type}`,
-                  params.row.type
+                  params.row.type ?? ""
                 )}
               </>
             ),
@@ -231,7 +274,7 @@ export const AccountsTab = ({
             headerName: t("accounts.columns.roles"),
             enableSorting: false,
             renderCell: (params) => {
-              const account = params.row as Account;
+              const account = params.row;
               const parts: string[] = [];
 
               account.roles?.forEach((role) => {
@@ -240,17 +283,17 @@ export const AccountsTab = ({
                 parts.push(`${t("accounts.roles.global_title")} : ${label}`);
               });
 
-              account.service_links?.forEach((link) => {
+              account.service_links.forEach((link) => {
                 const serviceDefs = getServiceRoles(link.service.type);
-                Object.entries(link.roles || {}).forEach(([role, config]) => {
+                Object.entries(link.roles).forEach(([role, config]) => {
                   const def = serviceDefs.find((r) => r.value === role);
                   const label = def ? t(def.labelKey) : role;
-                  const scopeDomains = ((config.scope?.domains ?? []) as string[]);
-                  if (scopeDomains.length > 0) {
-                    parts.push(`${link.service.name} : ${label} (${scopeDomains.join(", ")})`);
-                  } else {
-                    parts.push(`${link.service.name} : ${label}`);
-                  }
+                  const scope = scopeLabels(config);
+                  parts.push(
+                    scope.length > 0
+                      ? `${link.service.name} : ${label} (${scope.join(", ")})`
+                      : `${link.service.name} : ${label}`
+                  );
                 });
               });
 
@@ -278,24 +321,13 @@ export const AccountsTab = ({
                   size="small"
                   variant="secondary"
                   icon={<Icon name="edit" />}
-                  onClick={() => setEditingAccount(params.row as Account)}
+                  onClick={() => setEditingAccount(params.row)}
                 />
                 <Button
                   size="small"
                   variant="secondary"
                   icon={<Icon name="delete" />}
-                  onClick={async () => {
-                    const decision = await modals.confirmationModal({
-                      children: t("accounts.delete_confirmation"),
-                    });
-                    if (decision === "yes") {
-                      deleteAccount.mutate({
-                        operatorId,
-                        organizationId,
-                        accountId: (params.row as Account).id,
-                      });
-                    }
-                  }}
+                  onClick={() => void confirmDelete(params.row)}
                 />
               </div>
             ),
@@ -304,9 +336,15 @@ export const AccountsTab = ({
         rows={accounts?.results || []}
         emptyPlaceholderLabel={t("accounts.empty")}
         pagination={pagination}
-        isLoading={isLoading}
+        isLoading={accountsQuery.isLoading}
         sortModel={sortModel}
-        onSortModelChange={setSortModel}
+        onSortModelChange={(model) => {
+          setSortModel(model);
+          // The page of another ordering would show arbitrary rows.
+          if (pagination.page !== 1) {
+            pagination.setPage(1);
+          }
+        }}
       />
       <AccountModal
         operatorId={operatorId}

@@ -1,12 +1,15 @@
 import {
+  AutoAdminEnum,
   Organization,
-  Service,
-  ServiceSubscriptionInput,
-} from "@/features/api/Repository";
+  OrganizationService,
+  PatchedServiceSubscriptionRequest,
+  SubscriptionMetadataRequest,
+} from "@/features/api/gen";
 import {
   ServiceBlock,
   useServiceBlock,
 } from "@/features/ui/components/service/ServiceBlock";
+import { selectedChoice } from "@/features/ui/utils/select";
 import { ServiceAttribute } from "../ServiceAttribute";
 import { ServiceAdminsFooter } from "../ServiceAdminsFooter";
 import { ChoiceModal } from "../ChoiceModal";
@@ -14,36 +17,37 @@ import { Trans, useTranslation } from "react-i18next";
 import { useModal } from "@gouvfr-lasuite/ui-components";
 import { MutateOptions } from "@tanstack/react-query";
 
-export const ADMIN_MODE_ALL = "all";
-const ADMIN_MODE_MANUAL = "manual";
+export const ADMIN_MODE_ALL = AutoAdminEnum.all;
+const ADMIN_MODES = Object.values(AutoAdminEnum);
+// core.entitlements.resolvers.extended_admin_entitlement_resolver.
 const DEFAULT_POPULATION_THRESHOLD = 3500;
 
 const PREFIX = "organizations.services.extended_admin";
 
+// Below it, every account of the organization is an admin by default.
+const populationThreshold = (service: OrganizationService) =>
+  service.config.auto_admin_population_threshold ??
+  DEFAULT_POPULATION_THRESHOLD;
+
 const computeDefaultMode = (
   organization: Organization,
-  service: Service
-): string => {
-  const threshold =
-    service.config?.auto_admin_population_threshold ??
-    DEFAULT_POPULATION_THRESHOLD;
+  service: OrganizationService
+): AutoAdminEnum => {
   if (
     organization.population != null &&
-    organization.population < threshold
+    organization.population < populationThreshold(service)
   ) {
-    return ADMIN_MODE_ALL;
+    return AutoAdminEnum.all;
   }
-  return ADMIN_MODE_MANUAL;
+  return AutoAdminEnum.manual;
 };
 
 // The auto_admin mode of the subscription, or the population-based default.
 export const getAutoAdminMode = (
   organization: Organization,
-  service: Service
+  service: OrganizationService
 ) => {
-  const persistedMode = service.subscription?.metadata?.auto_admin as
-    | string
-    | undefined;
+  const persistedMode = service.subscription?.metadata?.auto_admin;
   return {
     mode: persistedMode ?? computeDefaultMode(organization, service),
     isDefault: !persistedMode,
@@ -52,15 +56,15 @@ export const getAutoAdminMode = (
 
 // Saves subscription metadata without activating a not-yet-active subscription.
 export const saveSubscriptionMetadata = (
-  service: Service,
+  service: OrganizationService,
   onChangeSubscription: ReturnType<
     typeof useServiceBlock
   >["onChangeSubscription"],
-  metadata: Record<string, unknown>,
+  metadata: SubscriptionMetadataRequest,
   options?: MutateOptions<unknown, unknown, unknown, unknown>
 ) => {
   const isActive = service.subscription?.is_active ?? false;
-  const data: ServiceSubscriptionInput = {
+  const data: PatchedServiceSubscriptionRequest = {
     metadata,
     ...(!isActive && { is_active: false }),
   };
@@ -68,7 +72,7 @@ export const saveSubscriptionMetadata = (
 };
 
 export const AutoAdminAttribute = (props: {
-  service: Service;
+  service: OrganizationService;
   organization: Organization;
   blockProps: ReturnType<typeof useServiceBlock>;
 }) => {
@@ -99,18 +103,18 @@ export const AutoAdminAttribute = (props: {
           }
           name="admin-mode"
           value={mode}
-          choices={[ADMIN_MODE_ALL, ADMIN_MODE_MANUAL].map((choice) => ({
+          choices={ADMIN_MODES.map((choice) => ({
             value: choice,
             label: t(`${PREFIX}.choices.${choice}.label`),
             description: t(`${PREFIX}.choices.${choice}.description`, {
-              population: DEFAULT_POPULATION_THRESHOLD,
+              population: populationThreshold(props.service),
             }),
           }))}
           onSave={(newMode, options) =>
             saveSubscriptionMetadata(
               props.service,
               props.blockProps.onChangeSubscription,
-              { auto_admin: newMode },
+              { auto_admin: selectedChoice(newMode, ADMIN_MODES) },
               options
             )
           }
@@ -120,14 +124,14 @@ export const AutoAdminAttribute = (props: {
         name={t(`${PREFIX}.label`)}
         value={displayValue}
         onClick={() => modal.open()}
-        interactive={!props.blockProps.isManagedByOtherOperator}
+        interactive={!props.blockProps.isReadOnly}
       />
     </>
   );
 };
 
 export const ExtendedAdminServiceBlock = (props: {
-  service: Service;
+  service: OrganizationService;
   organization: Organization;
 }) => {
   const blockProps = useServiceBlock(props.service, props.organization);

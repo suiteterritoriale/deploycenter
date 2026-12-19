@@ -156,6 +156,26 @@ def test_api_entitlements_list_anon():
     }
 
 
+@pytest.mark.parametrize("service_id", ["abc", "1.5", "²", " 1", ""])
+def test_api_entitlements_list_invalid_service_id(service_id):
+    """A service_id that is not a number is refused, not a server error."""
+    factories.ServiceFactory(config={"entitlements_api_key": "test_token"})
+    client = APIClient(raise_request_exception=False)
+    client.force_login(factories.UserFactory())
+
+    response = client.get(
+        "/api/v1.0/entitlements/",
+        query_params={
+            "service_id": service_id,
+            "account_type": "user",
+            "account_id": "xyz",
+            "siret": "12345678900001",
+        },
+        headers={"X-Service-Auth": "Bearer test_token"},
+    )
+    assert response.status_code == 403
+
+
 def test_api_entitlements_list_no_subscription(webhook_server):
     """Test the entitlements list endpoint for service without subscription."""
     user = factories.UserFactory()

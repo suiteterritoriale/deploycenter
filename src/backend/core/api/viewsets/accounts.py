@@ -6,6 +6,7 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import filters, mixins, status, viewsets
 from rest_framework import permissions as drf_permissions
 from rest_framework.decorators import action
@@ -154,6 +155,11 @@ class AccountViewSet(
         with request_user_context(self.request.user):
             instance.delete()
 
+    @extend_schema(
+        parameters=[OpenApiParameter("service_id", int, OpenApiParameter.PATH)],
+        request=serializers.AccountServiceLinkUpdateSerializer,
+        responses=serializers.AccountServiceLinkSerializer,
+    )
     @action(detail=True, methods=["patch"], url_path="services/(?P<service_id>[^/.]+)")
     @transaction.atomic
     def service_link_update(self, request, *args, **kwargs):

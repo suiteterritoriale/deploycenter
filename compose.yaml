@@ -2,7 +2,7 @@ name: st-deploycenter
 
 services:
   postgresql:
-    image: postgres:16.15@sha256:9e2cf6287f25c3151f4c9421ccce2b17f3e60061c111a29165e0d2cdd9ff0a97
+    image: postgres:16.16@sha256:46c592b0bb6e4fe0b4278f2263ce1fe1e82354d143ffb55469e17a07a0fe0a2f
     ports:
       - "8965:5432"
     healthcheck:
@@ -15,7 +15,7 @@ services:
       - env.d/development/postgresql.local
 
   redis:
-    image: redis:7.4.11@sha256:44960b3100c48159a66d28c18b0588c193492e25f7551d60e51dd464fc3eca5b
+    image: redis:7.4.12@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669
     ports:
       - "8966:6379"
 
@@ -43,6 +43,7 @@ services:
       dockerfile: Dockerfile
       target: frontend-dev
     volumes:
+      - ./src/backend/core/api/openapi.json:/home/backend/core/api/openapi.json
       - ./src/frontend/:/home/frontend/
 
   backend-dev:
@@ -210,7 +211,7 @@ services:
   #   working_dir: /app
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.1@sha256:a78d6b79572168cb25886b80a8b5b8d4ed4390743e3eecb810538683e209dd6b
+    image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
     volumes:
       - ./src/keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
     command:

@@ -11,7 +11,8 @@ from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.http import HttpResponse
 
 from django_filters.rest_framework import DjangoFilterBackend
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.generics import get_object_or_404
@@ -27,17 +28,40 @@ from core.authentication import (
 from core.signals import request_user_context, suppress_proconnect_sync
 
 from .. import permissions, serializers
+from . import Pagination
 
 logger = logging.getLogger(__name__)
 
+# No scripts, no requests, no same-origin access. Inline styles and embedded
+# data: images are common in logos.
+SVG_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+    "frame-ancestors 'none'; sandbox"
+)
 
-class ServiceLogoViewSet(viewsets.ReadOnlyModelViewSet):
+
+def refuse_externally_managed(request, operator_id, service_id):
+    """Raise 403 when the operator manages this service in its own system.
+
+    Only the operator's API key may change those subscriptions here. The Django
+    admin does not go through the API.
+    """
+    if isinstance(request.auth, models.Operator):
+        return
+    if models.OperatorServiceConfig.objects.filter(
+        operator_id=operator_id, service_id=service_id, externally_managed=True
+    ).exists():
+        raise PermissionDenied("This service is managed externally for this operator.")
+
+
+class ServiceLogoViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
     """Public ViewSet for serving service logos as SVG files."""
 
     queryset = models.Service.objects.filter(is_active=True, logo_svg__isnull=False)
     permission_classes = [AllowAny]
     lookup_field = "id"
 
+    @extend_schema(responses={(200, "image/svg+xml"): OpenApiTypes.BINARY})
     def retrieve(self, request, *args, **kwargs):
         """
         Serve the service logo as an SVG file with proper headers.
@@ -59,6 +83,8 @@ class ServiceLogoViewSet(viewsets.ReadOnlyModelViewSet):
         response["Content-Disposition"] = 'inline; filename="logo.svg"'
         response["Cache-Control"] = "public, max-age=3600"  # Cache for 1 hour
         response["Access-Control-Allow-Origin"] = "*"  # Allow CORS for public access
+        # Opened as a page, an SVG runs its scripts on our origin.
+        response["Content-Security-Policy"] = SVG_CSP
 
         return response
 
@@ -75,6 +101,8 @@ class OrganizationServiceViewSet(viewsets.ReadOnlyModelViewSet):
 
     queryset = models.Service.objects.all()
     serializer_class = serializers.OrganizationServiceSerializer
+    # Takes page_size, so that the UI gets every service in one page.
+    pagination_class = Pagination
     authentication_classes = [
         OperatorExternalManagementApiKeyAuthentication,
         ServiceExternalManagementApiKeyAuthentication,
@@ -149,6 +177,10 @@ class OrganizationServiceViewSet(viewsets.ReadOnlyModelViewSet):
         return context
 
 
+SERVICE_ID_PARAMETER = OpenApiParameter("service_id", int, OpenApiParameter.PATH)
+
+
+@extend_schema(parameters=[SERVICE_ID_PARAMETER])
 class OrganizationServiceSubscriptionViewSet(viewsets.ModelViewSet):
     """ViewSet for OrganizationServiceSubscription model.
 
@@ -242,6 +274,7 @@ class OrganizationServiceSubscriptionViewSet(viewsets.ModelViewSet):
             if service is None:
                 raise NotFound("Service not found.")
             operator = models.Operator.objects.get(id=self.kwargs["operator_id"])
+            refuse_externally_managed(request, operator.pk, service.pk)
 
             if (
                 subscription is None
@@ -444,10 +477,14 @@ class OrganizationServiceSubscriptionViewSet(viewsets.ModelViewSet):
                 raise NotFound(
                     "Subscription not found for this operator-organization-service triple."
                 )
+            refuse_externally_managed(
+                request, subscription.operator_id, subscription.service_id
+            )
             subscription.delete()
             return Response({}, status=status.HTTP_204_NO_CONTENT)
 
 
+@extend_schema(parameters=[SERVICE_ID_PARAMETER])
 class OrganizationServiceSubscriptionEntitlementViewSet(
     mixins.ListModelMixin, viewsets.GenericViewSet
 ):
@@ -499,3 +536,10 @@ class SubscriptionEntitlementViewSet(
         permissions.IsAuthenticatedWithAnyMethod,
         permissions.SubscriptionEntitlementAccessPermission,
     ]
+
+    def perform_update(self, serializer):
+        subscription = serializer.instance.service_subscription
+        refuse_externally_managed(
+            self.request, subscription.operator_id, subscription.service_id
+        )
+        super().perform_update(serializer)

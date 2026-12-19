@@ -1,6 +1,5 @@
+import { Organization, OrganizationService } from "@/features/api/gen";
 import {
-  Organization,
-  Service,
   SERVICE_TYPE_ADC,
   SERVICE_TYPE_BAL,
   SERVICE_TYPE_DOMAINS,
@@ -8,7 +7,7 @@ import {
   SERVICE_TYPE_ESD,
   SERVICE_TYPE_MESSAGES,
   SERVICE_TYPE_PROCONNECT,
-} from "@/features/api/Repository";
+} from "@/features/services/types";
 import { BalServiceBlock } from "@/features/ui/components/service/implementations/BalServiceBlock";
 import { DomainsServiceBlock } from "@/features/ui/components/service/implementations/DomainsServiceBlock";
 import { DriveServiceBlock } from "@/features/ui/components/service/implementations/DriveServiceBlock";
@@ -18,7 +17,7 @@ import { ProConnectServiceBlock } from "@/features/ui/components/service/impleme
 import { RegularServiceBlock } from "@/features/ui/components/service/implementations/RegularServiceBlock";
 
 export type ServiceBlockDispatcherProps = {
-  service: Service;
+  service: OrganizationService;
   organization: Organization;
 };
 

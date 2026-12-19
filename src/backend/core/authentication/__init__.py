@@ -5,6 +5,8 @@ import secrets
 from django.conf import settings
 
 from drf_spectacular.authentication import SessionScheme as DRFSessionScheme
+from drf_spectacular.extensions import OpenApiAuthenticationExtension
+from drf_spectacular.plumbing import build_bearer_security_scheme_object
 from rest_framework.authentication import BaseAuthentication
 from rest_framework.authentication import (
     SessionAuthentication as DRFSessionAuthentication,
@@ -155,3 +157,30 @@ class ServiceExternalManagementApiKeyAuthentication(
 
     model = models.Service
     realm = "Service external management API"
+
+
+class ExternalManagementApiKeyScheme(OpenApiAuthenticationExtension):
+    """Document an external management API key in the API schema."""
+
+    target_class = ExternalManagementApiKeyAuthentication
+    name = "externalManagementApiKey"
+
+    def get_security_definition(self, auto_schema):
+        return build_bearer_security_scheme_object(
+            header_name=self.target_class.AUTH_HEADER,
+            token_prefix=self.target_class.TOKEN_TYPE,
+        )
+
+
+class OperatorApiKeyScheme(ExternalManagementApiKeyScheme):
+    """Document the operator API key in the API schema."""
+
+    target_class = OperatorExternalManagementApiKeyAuthentication
+    name = "operatorApiKey"
+
+
+class ServiceApiKeyScheme(ExternalManagementApiKeyScheme):
+    """Document the service API key in the API schema."""
+
+    target_class = ServiceExternalManagementApiKeyAuthentication
+    name = "serviceApiKey"

@@ -15,16 +15,16 @@
 @use "./../features/layouts/components/left-panel/LeftPanel.scss" as *;
 
 @use "./../features/ui/components/spinner/SpinnerPage.scss";
-@use "./../pages/index.scss" as *;
-@use "./../pages/operators/index.scss" as *;
-@use "./../pages/operators/[operator_id]/index.scss" as *;
-@use "./../pages/operators/[operator_id]/organizations/index.scss" as *;
-@use "./../pages/operators/[operator_id]/metrics/index.scss" as *;
-@use "./../pages/operators/[operator_id]/add-organizations/index.scss" as *;
-@use "./../pages/operators/[operator_id]/convention/index.scss" as *;
+@use "./views";
+@use "./views/operators";
 
 body {
   margin: 0;
   color: var(--c--theme--colors--greyscale-text, #303C4B);
   background-color: #fff;
+}
+
+.dc__not-found {
+  padding: 4rem 1rem;
+  text-align: center;
 }

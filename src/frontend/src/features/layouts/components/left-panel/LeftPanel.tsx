@@ -1,12 +1,15 @@
-import Link from "next/link";
-import { useRouter } from "next/router";
+import { Link, useLocation, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Icon } from "@gouvfr-lasuite/ui-components";
 import { useAuth } from "@/features/auth/Auth";
 
 type NavItem = {
   label: string;
-  href: string;
+  to:
+    | "/operators/$operator_id"
+    | "/operators/$operator_id/metrics"
+    | "/operators/$operator_id/add-organizations"
+    | "/operators/$operator_id/convention";
   icon: { type: "material"; name: string } | { type: "image"; src: string };
   isActive: (pathname: string) => boolean;
   badge?: string;
@@ -14,45 +17,44 @@ type NavItem = {
 
 export const LeftPanel = () => {
   const { t } = useTranslation();
-  const router = useRouter();
+  const { pathname } = useLocation();
   const { user } = useAuth();
-  const operatorId = router.query.operator_id as string;
+  const operatorId = useParams({ strict: false }).operator_id;
   const isSuperUser = user?.is_superuser ?? false;
+  const base = `/operators/${operatorId}`;
 
   const items: NavItem[] = operatorId
     ? [
         {
           label: t("left_panel.organizations"),
-          href: `/operators/${operatorId}`,
+          to: "/operators/$operator_id",
           icon: { type: "image", src: "/assets/icons/organization.svg" },
-          isActive: (pathname) =>
-            pathname === "/operators/[operator_id]" ||
-            pathname.startsWith("/operators/[operator_id]/organizations"),
+          isActive: (path) =>
+            path === base || path.startsWith(`${base}/organizations`),
         },
         ...(isSuperUser
           ? [
               {
                 label: t("left_panel.metrics"),
-                href: `/operators/${operatorId}/metrics`,
+                to: "/operators/$operator_id/metrics" as const,
                 icon: { type: "material" as const, name: "bar_chart" },
-                isActive: (pathname: string) =>
-                  pathname.startsWith("/operators/[operator_id]/metrics"),
+                isActive: (path: string) => path.startsWith(`${base}/metrics`),
                 badge: t("left_panel.beta"),
               },
               {
                 label: t("left_panel.add_organizations"),
-                href: `/operators/${operatorId}/add-organizations`,
+                to: "/operators/$operator_id/add-organizations" as const,
                 icon: { type: "material" as const, name: "library_add" },
-                isActive: (pathname: string) =>
-                  pathname.startsWith("/operators/[operator_id]/add-organizations"),
+                isActive: (path: string) =>
+                  path.startsWith(`${base}/add-organizations`),
                 badge: t("left_panel.beta"),
               },
               {
                 label: t("left_panel.convention"),
-                href: `/operators/${operatorId}/convention`,
+                to: "/operators/$operator_id/convention" as const,
                 icon: { type: "material" as const, name: "receipt_long" },
-                isActive: (pathname: string) =>
-                  pathname.startsWith("/operators/[operator_id]/convention"),
+                isActive: (path: string) =>
+                  path.startsWith(`${base}/convention`),
                 badge: t("left_panel.beta"),
               },
             ]
@@ -64,11 +66,12 @@ export const LeftPanel = () => {
     <nav className="dc__left-panel" aria-label={t("left_panel.aria_label")}>
       <ul className="dc__left-panel__nav">
         {items.map((item) => {
-          const active = item.isActive(router.pathname);
+          const active = item.isActive(pathname);
           return (
-            <li key={item.href}>
+            <li key={item.to}>
               <Link
-                href={item.href}
+                to={item.to}
+                params={{ operator_id: operatorId! }}
                 className={`dc__left-panel__nav__link${
                   active ? " dc__left-panel__nav__link--active" : ""
                 }`}

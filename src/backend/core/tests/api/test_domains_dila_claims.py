@@ -89,7 +89,7 @@ def test_the_dila_parking_page_of_the_owner_survives_a_refused_claim():
             "is_active": True,
             "metadata": {
                 "domains": ["ville-b.fr"],
-                "website": {"ville-b.fr": {"mode": "dns_a", "target": "203.0.113.7"}},
+                "website": {"ville-b.fr": {"mode": "dns_a", "target": "9.9.9.9"}},
             },
         },
     )

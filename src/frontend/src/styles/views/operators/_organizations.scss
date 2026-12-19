@@ -1,0 +1,57 @@
+.dc__organizations__search {
+  margin-bottom: 1rem;
+  display: flex;
+  gap: 1rem;
+  align-items: flex-end;
+
+  .c__input {
+    flex: 1;
+  }
+
+  &__filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    flex-shrink: 0;
+    flex-grow: 0;
+
+    > * {
+      width: 220px;
+    }
+
+    // "Site internet non conforme" does not fit the default filter width.
+    > .dc__organizations__search__filters__rpnt {
+      width: 270px;
+    }
+  }
+}
+
+.dc__organizations__list {
+  &__item {
+    &__services {
+      display: flex;
+      gap: 0.5rem;
+    }
+  }
+
+  td:first-child {
+    display: flex;
+    align-items: center;
+
+    a {
+      text-decoration: none;
+      color: inherit;
+      flex-grow: 1;
+      height: 100%;
+      display: flex;
+      align-items: center;
+    }
+  }
+
+  .c__tooltip {
+    a {
+      text-decoration: none;
+      color: inherit;
+    }
+  }
+}

@@ -1,33 +1,35 @@
-import Link from "next/link";
+import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
-import { Organization, Service } from "@/features/api/Repository";
-import { useOperatorContext } from "@/features/layouts/components/GlobalLayout";
+import { Organization, OrganizationService } from "@/features/api/gen";
+import { useOperatorContext } from "@/features/providers/operator";
 import { useServiceAdminCount } from "@/hooks/useQueries";
 
 const PREFIX = "organizations.services.admins";
 
 export const ServiceAdminsFooter = (props: {
   organization: Organization;
-  service: Service;
+  service: OrganizationService;
   hideServiceCount?: boolean;
 }) => {
   const { t } = useTranslation();
   const { operatorId } = useOperatorContext();
-  const { data: adminCount } = useServiceAdminCount(
+  const {
+    serviceCount: serviceAdminCount,
+    globalCount: globalAdminCount,
+  } = useServiceAdminCount(
     operatorId,
     props.organization.id,
     props.service.id,
     !props.hideServiceCount
   );
+  const showOperatorAdminsNote = props.organization.operator_admins_have_admin_role;
 
-  const serviceAdminCount = adminCount?.serviceCount ?? 0;
-  const globalAdminCount = adminCount?.globalCount ?? 0;
-  const showOperatorAdminsNote =
-    props.organization.operator_admins_have_admin_role === true;
-
-  const getAccountsUrl = (role: string) =>
-    `/operators/${operatorId}/organizations/${props.organization.id}?tab=accounts&role=${encodeURIComponent(role)}`;
+  const accountsLink = (role: string) => ({
+    to: "/operators/$operator_id/organizations/$id" as const,
+    params: { operator_id: operatorId, id: props.organization.id },
+    search: { tab: "accounts" as const, role },
+  });
 
   return (
     <div className="dc__service__admins-summary">
@@ -36,7 +38,7 @@ export const ServiceAdminsFooter = (props: {
         {!props.hideServiceCount && (
           <>
             <Link
-              href={getAccountsUrl(`service.${props.service.id}.admin`)}
+              {...accountsLink(`service.${props.service.id}.admin`)}
               className="dc__service__admins-summary__link"
             >
               {t(`${PREFIX}.service_count`, { count: serviceAdminCount })}
@@ -45,7 +47,7 @@ export const ServiceAdminsFooter = (props: {
           </>
         )}
         <Link
-          href={getAccountsUrl("org.admin")}
+          {...accountsLink("org.admin")}
           className="dc__service__admins-summary__link"
         >
           {t(`${PREFIX}.global_count`, { count: globalAdminCount })}

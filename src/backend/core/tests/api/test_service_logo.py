@@ -28,6 +28,11 @@ class TestServiceLogoViewSet:
         assert response["Content-Disposition"] == 'inline; filename="logo.svg"'
         assert response["Cache-Control"] == "public, max-age=3600"
         assert response["Access-Control-Allow-Origin"] == "*"
+        assert response["Content-Security-Policy"] == (
+            "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+            "frame-ancestors 'none'; sandbox"
+        )
+        assert response["X-Content-Type-Options"] == "nosniff"
         assert response.content == svg_content
 
     def test_get_service_logo_not_found(self, api_client):

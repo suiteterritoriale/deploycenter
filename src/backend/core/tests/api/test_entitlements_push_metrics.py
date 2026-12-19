@@ -334,6 +334,8 @@ def test_api_entitlements_post_with_organization_metrics_still_scrapes_account()
         {"usage_metrics": [123]},
         {"usage_metrics": [{"siret": SIRET, "account": "user", "metrics": {}}]},
         {"usage_metrics": [{"siret": SIRET, "metrics": "x"}]},
+        {"usage_metrics": [{"siret": 12345678900001, "metrics": {}}]},
+        {"usage_metrics": [{"siret": SIRET, "siren": ["x"], "metrics": {}}]},
     ],
 )
 def test_api_entitlements_post_malformed_body(body):
@@ -362,24 +364,43 @@ def test_api_entitlements_post_inactive_subscription_stores_nothing():
 
 
 @responses.activate
-def test_api_entitlements_post_unknown_siret_item_is_skipped():
-    """An item for an unknown organization is skipped but still covers its scope."""
+@pytest.mark.parametrize(
+    "identifiers",
+    [
+        {"siret": "99999999999999"},
+        {"siret": "99999999900011"},
+        {"siren": "999999999"},
+        {"insee": "99999"},
+        {"autodetect_id": "99999999900011"},
+        {},
+    ],
+)
+def test_api_entitlements_post_other_organization_item_is_ignored(identifiers):
+    """An item not about the queried siret is ignored, and does not cover its scope."""
     organization, _operator, service = _setup_drive_subscription()
+    other = factories.OrganizationFactory(
+        siret="99999999900011", siren="999999999", code_insee="99999"
+    )
     user_mock, organization_mock = _register_scrape_mocks()
 
-    unknown_siret_item = {**PUSHED_USER_ITEM, "siret": "99999999999999"}
+    item = {
+        "account": PUSHED_USER_ITEM["account"],
+        "metrics": PUSHED_USER_ITEM["metrics"],
+        **identifiers,
+    }
     response = _post_entitlements(
         service,
         organization.siret,
-        body={"usage_metrics": [unknown_siret_item]},
+        body={"usage_metrics": [item]},
     )
 
     assert response.status_code == 200
-    # The caller asserted it pushed the user scope, so no account scrape.
-    assert user_mock.call_count == 0
+    assert user_mock.call_count == 1
     assert organization_mock.call_count == 1
-    # The unresolvable item was skipped, nothing stored for the user.
-    assert _get_stored_value(service, organization, "user", "xyz") is None
+    # The scraped value, not the pushed one.
+    assert _get_stored_value(service, organization, "user", "xyz") == 500
+    assert not models.Metric.objects.filter(organization=other).exists()
+    assert not models.Account.objects.filter(organization=other).exists()
 
 
 @responses.activate

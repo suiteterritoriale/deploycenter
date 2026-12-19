@@ -16,7 +16,7 @@ const defaultSwitch = (defaultTheme.components?.["forms-switch"] ?? {}) as Recor
   string
 >;
 
-const defaultGlobals = (defaultTheme.globals ?? {}) as Record<string, unknown>;
+const defaultGlobals = defaultTheme.globals ?? {};
 const defaultFont = (defaultGlobals.font ?? {}) as Record<string, unknown>;
 
 // The kit's "default" theme asks for Hanken Grotesk, but globals.scss loads
