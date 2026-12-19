@@ -268,6 +268,84 @@ def test_an_answer_about_another_organization_is_rejected():
 
 
 @responses.activate
+def test_a_metric_name_too_long_is_counted_as_failed():
+    """The name must fit in Metric.key, or the whole batch would fail."""
+    service = _service()
+    _subscribe(service, "11111111111111")
+    working = _subscribe(service, "22222222222222")
+    responses.get(
+        ENDPOINT,
+        json={
+            "count": 1,
+            "results": [
+                {
+                    "siret": "11111111111111",
+                    "account": {"type": "organization"},
+                    "metrics": {"x" * 256: 1000},
+                }
+            ],
+        },
+        match=[
+            matchers.query_param_matcher(
+                {"account_id_value": "11111111111111"}, strict_match=False
+            )
+        ],
+    )
+    _mock_organization("22222222222222", 2000)
+
+    result = scrape_organization_usage_metrics(service)
+
+    assert result["failed"] == 1
+    assert models.Metric.objects.get().organization == working
+
+
+@responses.activate
+@pytest.mark.parametrize(
+    "account",
+    [
+        # Its email update clashes with the other account.
+        {"type": "user", "id": "first", "email": "second@example.test"},
+        {"type": "user", "id": "new", "email": "not an email"},
+    ],
+)
+def test_an_account_that_cannot_be_saved_only_skips_its_item(account):
+    """The other organizations of the batch are still stored."""
+    service = _service(trusted_account_binding=True)
+    conflicting = _subscribe(service, "11111111111111")
+    working = _subscribe(service, "22222222222222")
+    for external_id in ("first", "second"):
+        factories.AccountFactory(
+            organization=conflicting,
+            type="user",
+            external_id=external_id,
+            email=f"{external_id}@example.test",
+        )
+    responses.get(
+        ENDPOINT,
+        json={
+            "count": 1,
+            "results": [
+                {
+                    "siret": "11111111111111",
+                    "account": account,
+                    "metrics": {"storage_used": 1000},
+                }
+            ],
+        },
+        match=[
+            matchers.query_param_matcher(
+                {"account_id_value": "11111111111111"}, strict_match=False
+            )
+        ],
+    )
+    _mock_organization("22222222222222", 2000)
+
+    scrape_organization_usage_metrics(service)
+
+    assert models.Metric.objects.get().organization == working
+
+
+@responses.activate
 def test_the_largest_storable_value_is_accepted():
     """The limit applies after rounding to the stored decimals."""
     service = _service()

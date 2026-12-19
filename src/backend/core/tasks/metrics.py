@@ -12,7 +12,8 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
 
-from django.db import IntegrityError
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 import requests
@@ -205,6 +206,7 @@ def _check_items(items: List[Dict[str, Any]], siret: str) -> None:
     """Raise ValueError unless every item is about the organization `siret`, has
     an account that can be stored, and every metric value can be stored in
     `Metric.value`."""
+    key_length = Metric._meta.get_field("key").max_length  # pylint: disable=protected-access # noqa: SLF001
     for item in items:
         if not isinstance(item, dict):
             raise ValueError(f"Unexpected metrics item of type {type(item).__name__}")
@@ -224,6 +226,8 @@ def _check_items(items: List[Dict[str, Any]], siret: str) -> None:
         if not isinstance(metrics, dict):
             raise ValueError(f"Unexpected metrics of type {type(metrics).__name__}")
         for name, value in metrics.items():
+            if len(name) > key_length:
+                raise ValueError("Metric name is too long")
             if value is None:
                 continue
             try:
@@ -725,12 +729,14 @@ def _resolve_account(
             account.save(update_fields=["email", "updated_at"])
     else:
         try:
-            account = Account.objects.create(
-                external_id=account_id,
-                type=account_type,
-                organization=organization,
-                email=account_email,
-            )
+            # A savepoint, so the lookup below still works inside a transaction.
+            with transaction.atomic():
+                account = Account.objects.create(
+                    external_id=account_id,
+                    type=account_type,
+                    organization=organization,
+                    email=account_email,
+                )
         except IntegrityError:
             logger.debug(
                 "Account creation race condition, re-fetching: external_id=%s",
@@ -849,7 +855,10 @@ def store_service_metrics(
                 "id"
             ):
                 account_data["id"] = organization.siret
-            account = _resolve_account(service, organization, account_data)
+            # An account that cannot be saved (invalid email, or conflicting
+            # with another account) only skips this item.
+            with transaction.atomic():
+                account = _resolve_account(service, organization, account_data)
 
             # Extract metrics
             metrics = item.get("metrics", {})
@@ -874,7 +883,7 @@ def store_service_metrics(
                     timestamp=timestamp,
                 )
 
-        except (ValueError, KeyError, TypeError) as e:
+        except (ValueError, KeyError, TypeError, ValidationError, IntegrityError) as e:
             logger.error("Error processing metrics for %s: %s", item, str(e))
             continue
 

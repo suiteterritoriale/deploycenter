@@ -168,7 +168,8 @@ def record_service_metric_history(
     earlier that day when Metric no longer has one. Runs for the same service
     are serialized, so an older run cannot overwrite a newer one.
     """
-    Service.objects.select_for_update().get(pk=service.pk)
+    # Reloaded, so the fee uses the price configured now.
+    service = Service.objects.select_for_update().get(pk=service.pk)
     operators = dict(
         ServiceSubscription.objects.filter(service=service, is_active=True).values_list(
             "organization_id", "operator_id"

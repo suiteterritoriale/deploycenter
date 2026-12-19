@@ -395,6 +395,19 @@ def test_fee_follows_the_price_in_the_service_config():
     assert _fees(service) == {TODAY: _daily_fee(2, "0.10")}
 
 
+def test_fee_uses_the_price_configured_when_recording():
+    """A price changed after the service was loaded is the one used."""
+    service = factories.ServiceFactory(config={"price_eur_per_gb_month": "0.10"})
+    _metric(service, _subscribed(service), 1_000_000_000)
+    models.Service.objects.filter(pk=service.pk).update(
+        config={"price_eur_per_gb_month": "0.20"}
+    )
+
+    record_service_metric_history(service, KEYS, TODAY)
+
+    assert _fees(service) == {TODAY: _daily_fee(1, "0.20")}
+
+
 def test_operator_config_override_replaces_the_price():
     """An operator can have its own price for a service."""
     service = factories.ServiceFactory(config={"price_eur_per_gb_month": "0.10"})
