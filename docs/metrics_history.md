@@ -6,7 +6,8 @@ time. It cannot be backfilled: history starts the day the task first runs.
 
 ## Where the values come from
 
-The history copies `Metric`, so it is only as good as the scrapes that fill it:
+The history copies `Metric`, so it is only as good as the scrapes that fill it
+(see [metrics scraping](metrics.md) for their config and contract):
 
 - `scrape_all_service_metrics` reads each service's `metrics_endpoint`
   in bulk. Messages returns `storage_used` per SIRET there (`maildomain_users`),
